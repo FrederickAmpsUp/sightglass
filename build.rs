@@ -12,6 +12,7 @@ fn compile_shaders() {
     wesl.build_artifact(&"package::gbuffer".parse().unwrap(), "gbuffer");
     wesl.build_artifact(&"package::light_segment".parse().unwrap(), "light_segment");
     wesl.build_artifact(&"package::light_draw".parse().unwrap(), "light_draw");
+    wesl.build_artifact(&"package::light_accum".parse().unwrap(), "light_accum");
     wesl.build_artifact(&"package::compositor".parse().unwrap(), "compositor");
 }
 

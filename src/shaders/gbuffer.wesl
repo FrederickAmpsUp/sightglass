@@ -91,7 +91,7 @@ fn fs_main(in: VertexOutput) -> FragmentOutput {
     out.gb_type = sprite.s_type;
     out.gb_albd = sprite.s_albd;
     // rotate the normals
-    out.gb_norm = vec4<f32>(normalize(rotate2d(-in.rotation) * (sprite.s_norm.xy * 2.0 - 1.0)), 0.0, 0.0);
+    out.gb_norm = vec4<f32>(normalize(rotate2d(-in.rotation) * (sprite.s_norm.xy * 2.0 - 1.0)) * 0.5 + 0.5, 0.0, 0.0);
     out.gb_norm *= f32(sprite.s_type != 0); // zero the normals where the sprite does not exist
 
     return out;

@@ -1,8 +1,12 @@
-import package::gbuffer_sample::sample_gbuffer;
+import package::gbuffer_sample::{sample_gbuffer, GBufferSample};
 
 fn march(
     origin: ptr<function, vec2<f32>>,
-    direction: vec2<f32>
+    direction: vec2<f32>,
+    initial_type: u32,
+    out_norm: ptr<function, vec2<f32>>,
+    out_albd: ptr<function, vec3<f32>>,
+    out_gbuffer_sample: ptr<function, GBufferSample>,
 ) -> bool {
     let dir = normalize(direction);
     let initial = *origin;
@@ -47,8 +51,14 @@ fn march(
         *origin = initial + dir * t;
 
         let sample = sample_gbuffer(vec2<f32>(current) + vec2<f32>(0.5));
+        *out_gbuffer_sample = sample;
+            // record the last normal found along the ray
+        if (sample.gb_type > 0u) {
+            *out_norm = sample.gb_norm.xy;
+            *out_albd = sample.gb_albd.rgb;
+        }
 
-        if (sample.gb_type != 0u) {
+        if (sample.gb_type != initial_type) {
             return true;
         }
     }

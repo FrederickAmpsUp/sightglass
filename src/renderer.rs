@@ -74,11 +74,16 @@ pub struct Renderer {
     light_map: wgpu::Texture,
     light_map_msaa: wgpu::Texture,
 
+    light_map_accum: wgpu::Texture,
+    clear_light_map_accum: bool,
+
     light_map_sampler: wgpu::Sampler,
     light_map_view: wgpu::TextureView,
     light_map_msaa_view: wgpu::TextureView,
+    light_accum_view: wgpu::TextureView,
 
     light_map_bind_group: wgpu::BindGroup,
+    light_accum_bind_group: wgpu::BindGroup,
 
     frame_buffer: wgpu::Texture,
 
@@ -86,6 +91,7 @@ pub struct Renderer {
     gbuffer_pipeline: wgpu::RenderPipeline,
     light_segment_pipeline: wgpu::ComputePipeline,
     light_draw_pipeline: wgpu::RenderPipeline,
+    light_accum_pipeline: wgpu::RenderPipeline,
     compositor_pipeline: wgpu::RenderPipeline,
 }
 
@@ -101,7 +107,7 @@ impl Renderer {
     const GBUFFER_ALBD_FORMAT: wgpu::TextureFormat = wgpu::TextureFormat::Rgba8Unorm;
     const GBUFFER_NORM_FORMAT: wgpu::TextureFormat = wgpu::TextureFormat::Rgba8Unorm;
 
-    const LIGHT_WORKGROUPS: u64 = 18;
+    const LIGHT_WORKGROUPS: u64 = 36;
     const LIGHT_WORKGROUP_SIZE: u64 = 64;
     const LIGHT_MAX_SEGMENTS_PER_INVOC: u64 = 10;
 
@@ -109,6 +115,8 @@ impl Renderer {
         * Self::LIGHT_WORKGROUPS
         * Self::LIGHT_WORKGROUP_SIZE
         * Self::LIGHT_MAX_SEGMENTS_PER_INVOC;
+
+    const LIGHT_SMEARING: f64 = 0.9;
 
     const LIGHT_MAP_FORMAT: wgpu::TextureFormat = wgpu::TextureFormat::Rgba16Float;
 
@@ -615,13 +623,15 @@ impl Renderer {
             view_formats: &[],
         });
 
+        let light_map_accum = Self::create_world_buffer(&device, Self::LIGHT_MAP_FORMAT);
+
         let light_map_sampler = device.create_sampler(&wgpu::SamplerDescriptor {
             label: Some("light map sampler"),
             address_mode_u: wgpu::AddressMode::ClampToEdge,
             address_mode_v: wgpu::AddressMode::ClampToEdge,
             address_mode_w: wgpu::AddressMode::ClampToEdge,
-            min_filter: wgpu::FilterMode::Linear,
-            mag_filter: wgpu::FilterMode::Linear,
+            min_filter: wgpu::FilterMode::Nearest,
+            mag_filter: wgpu::FilterMode::Nearest,
             mipmap_filter: wgpu::MipmapFilterMode::Linear,
             ..Default::default()
         });
@@ -632,6 +642,11 @@ impl Renderer {
         });
         let light_map_msaa_view =
             light_map_msaa.create_view(&wgpu::TextureViewDescriptor::default());
+
+        let light_accum_view = light_map_accum.create_view(&wgpu::TextureViewDescriptor {
+            mip_level_count: Some(1),
+            ..Default::default()
+        });
 
         let light_map_bind_group_layout =
             device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
@@ -667,6 +682,21 @@ impl Renderer {
                 wgpu::BindGroupEntry {
                     binding: 1,
                     resource: wgpu::BindingResource::TextureView(&light_map_view),
+                },
+            ],
+        });
+
+        let light_accum_bind_group = device.create_bind_group(&wgpu::BindGroupDescriptor {
+            label: Some("light accum bind group"),
+            layout: &light_map_bind_group_layout,
+            entries: &[
+                wgpu::BindGroupEntry {
+                    binding: 0,
+                    resource: wgpu::BindingResource::Sampler(&light_map_sampler),
+                },
+                wgpu::BindGroupEntry {
+                    binding: 1,
+                    resource: wgpu::BindingResource::TextureView(&light_accum_view),
                 },
             ],
         });
@@ -753,6 +783,62 @@ impl Renderer {
                         color: wgpu::BlendComponent {
                             src_factor: wgpu::BlendFactor::One,
                             dst_factor: wgpu::BlendFactor::One,
+                            operation: wgpu::BlendOperation::Add,
+                        },
+                        alpha: wgpu::BlendComponent::REPLACE,
+                    }),
+                    write_mask: wgpu::ColorWrites::all(),
+                })],
+            }),
+            multiview_mask: None,
+            cache: None,
+        });
+
+        let light_accum_shader = device.create_shader_module(wgpu::ShaderModuleDescriptor {
+            label: Some("light accum"),
+            source: wgpu::ShaderSource::Wgsl(include_wesl!("light_accum").into()),
+        });
+
+        let light_accum_pipeline_layout =
+            device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
+                label: Some("light accum pipeline layout"),
+                bind_group_layouts: &[
+                    Some(&uniform_bind_group_layout),
+                    Some(&gbuffer_bind_group_layout),
+                    Some(&light_map_bind_group_layout),
+                ],
+                immediate_size: 0,
+            });
+
+        let light_accum_pipeline = device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
+            label: Some("light accum pipeline"),
+            layout: Some(&light_accum_pipeline_layout),
+            vertex: wgpu::VertexState {
+                module: &light_accum_shader,
+                entry_point: Some("vs_main"),
+                compilation_options: wgpu::PipelineCompilationOptions::default(),
+                buffers: &[],
+            },
+            primitive: wgpu::PrimitiveState {
+                topology: wgpu::PrimitiveTopology::TriangleStrip,
+                ..Default::default()
+            },
+            depth_stencil: None,
+            multisample: wgpu::MultisampleState {
+                mask: !0,
+                count: 1,
+                alpha_to_coverage_enabled: false,
+            },
+            fragment: Some(wgpu::FragmentState {
+                module: &light_accum_shader,
+                entry_point: Some("fs_main"),
+                compilation_options: wgpu::PipelineCompilationOptions::default(),
+                targets: &[Some(wgpu::ColorTargetState {
+                    format: Self::LIGHT_MAP_FORMAT,
+                    blend: Some(wgpu::BlendState {
+                        color: wgpu::BlendComponent {
+                            src_factor: wgpu::BlendFactor::OneMinusConstant,
+                            dst_factor: wgpu::BlendFactor::Constant,
                             operation: wgpu::BlendOperation::Add,
                         },
                         alpha: wgpu::BlendComponent::REPLACE,
@@ -873,17 +959,23 @@ impl Renderer {
             light_map_msaa,
             light_map,
 
+            light_map_accum,
+            clear_light_map_accum: true,
+
             light_map_sampler,
             light_map_view,
             light_map_msaa_view,
+            light_accum_view,
 
             light_map_bind_group,
+            light_accum_bind_group,
 
             frame_buffer,
 
             gbuffer_pipeline,
             light_segment_pipeline,
             light_draw_pipeline,
+            light_accum_pipeline,
             compositor_pipeline,
         })
     }
@@ -1056,7 +1148,43 @@ impl Renderer {
             light_draw_pass.draw_indirect(&self.light_segment_indirect_args, 0);
         }
 
-        // TODO: light accumulation
+        {
+            let mut light_accum_pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
+                label: Some("light accum pass"),
+                color_attachments: &[Some(wgpu::RenderPassColorAttachment {
+                    view: &self.light_accum_view,
+                    depth_slice: None,
+                    resolve_target: None,
+                    ops: wgpu::Operations {
+                        load: if self.clear_light_map_accum {
+                            self.clear_light_map_accum = false;
+                            wgpu::LoadOp::Clear(wgpu::Color::BLACK)
+                        } else {
+                            wgpu::LoadOp::Load
+                        },
+                        store: wgpu::StoreOp::Store,
+                    },
+                })],
+                depth_stencil_attachment: None,
+                multiview_mask: None,
+                timestamp_writes: None,
+                occlusion_query_set: None,
+            });
+
+            light_accum_pass.set_pipeline(&self.light_accum_pipeline);
+            light_accum_pass.set_bind_group(0, &self.uniform_bind_group, &[]);
+            light_accum_pass.set_bind_group(1, &self.gbuffer_bind_group, &[]);
+            light_accum_pass.set_bind_group(2, &self.light_map_bind_group, &[]);
+
+            light_accum_pass.set_blend_constant(wgpu::Color {
+                r: Self::LIGHT_SMEARING,
+                g: Self::LIGHT_SMEARING,
+                b: Self::LIGHT_SMEARING,
+                a: 1.0,
+            });
+
+            light_accum_pass.draw(0..4, 0..1);
+        }
 
         {
             let mut compositor_pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
@@ -1084,7 +1212,7 @@ impl Renderer {
             compositor_pass.set_pipeline(&self.compositor_pipeline);
             compositor_pass.set_bind_group(0, &self.uniform_bind_group, &[]);
             compositor_pass.set_bind_group(1, &self.gbuffer_bind_group, &[]);
-            compositor_pass.set_bind_group(2, &self.light_map_bind_group, &[]);
+            compositor_pass.set_bind_group(2, &self.light_accum_bind_group, &[]);
             compositor_pass.draw(0..4, 0..1);
         }
 

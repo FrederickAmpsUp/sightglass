@@ -40,8 +40,10 @@ fn fs_main(in: VertexOutput) -> FragmentOutput {
     var out: FragmentOutput;
 
     let gbuffer_sample = sample_gbuffer(in.world_position);
-    let light_map_sample = textureSample(light_map, light_map_sampler, vec2<f32>(in.world_position.x / 1024.0, 1.0 - in.world_position.y / 1024.0));
-    var col = light_map_sample.rgb + gbuffer_sample.gb_albd.rgb * 0.1;
+    let light_map_sample = textureSample(light_map, light_map_sampler, vec2<f32>(in.world_position.x / 1024.0, in.world_position.y / 1024.0));
+
+    var col: vec3<f32>;
+    col = light_map_sample.rgb;
     col = max(col, vec3<f32>(0.0)); // remove negatives
 
     out.frame_buf = vec4<f32>(col, 1.0);
