@@ -237,7 +237,7 @@ pub async fn load_asset(filename: &str) -> anyhow::Result<Vec<u8>> {
 pub async fn load_asset(filename: &str) -> anyhow::Result<Vec<u8>> {
     use gloo_net::http::Request;
 
-    let url = format!("/assets/{}", filename.trim_start_matches("/"));
+    let url = format!("assets/{}", filename.trim_start_matches("/"));
 
     let response = Request::get(&url).send().await?;
 
