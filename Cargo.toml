@@ -6,6 +6,7 @@ name = "sightglass"
 description = "a puzzle/horror game based around manipulating light transport"
 version = "0.1.0"
 license = "GPL-3.0-only"
+repository = "https://github.com/FrederickAmpsUp/sightglass"
 
 # See more keys and their definitions at https://doc.rust-lang.org/cargo/reference/manifest.html
 [lib]
