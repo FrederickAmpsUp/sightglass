@@ -44,8 +44,7 @@ jobs:
 
       - name: Copy repository data to pkg
         run: |
-          mkdir -p "$WASM_OUT"
-          cp -r "$GITHUB_WORKSPACE/$ASSETS_SRC/." "$GITHUB_WORKSPACE/$WASM_OUT/$ASSETS_DST"
+          cp -r "$GITHUB_WORKSPACE/$ASSETS_SRC" "$GITHUB_WORKSPACE/$WASM_OUT/$ASSETS_DST"
 
       - name: Configure GitHub Pages
         uses: actions/configure-pages@v5
