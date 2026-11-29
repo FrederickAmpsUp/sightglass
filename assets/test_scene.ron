@@ -17,6 +17,13 @@ SerSceneTemplate(
                 position: Vec2(448.0, 512.0),
                 rotation: 0.0
             )
+        ),
+        (
+            template_filename: "block_diffuser.ron",
+            transform: Transform (
+                position: Vec2(512.0, 576.0),
+                rotation: 0.4
+            )
         )
     ]
 )

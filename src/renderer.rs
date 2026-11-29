@@ -80,10 +80,14 @@ pub struct Renderer {
     light_map_sampler: wgpu::Sampler,
     light_map_view: wgpu::TextureView,
     light_map_msaa_view: wgpu::TextureView,
-    light_accum_view: wgpu::TextureView,
+    light_accum_global_view: wgpu::TextureView,
+    light_accum_mip_views: [wgpu::TextureView; Self::LIGHT_MAP_MIP_COUNT as usize],
 
     light_map_bind_group: wgpu::BindGroup,
     light_accum_bind_group: wgpu::BindGroup,
+
+    light_accum_mip_bind_group_0: wgpu::BindGroup,
+    light_accum_mip_bind_group_1: wgpu::BindGroup,
 
     frame_buffer: wgpu::Texture,
 
@@ -92,6 +96,7 @@ pub struct Renderer {
     light_segment_pipeline: wgpu::ComputePipeline,
     light_draw_pipeline: wgpu::RenderPipeline,
     light_accum_pipeline: wgpu::RenderPipeline,
+    light_accum_mip_pipeline: wgpu::ComputePipeline,
     compositor_pipeline: wgpu::RenderPipeline,
 }
 
@@ -107,7 +112,7 @@ impl Renderer {
     const GBUFFER_ALBD_FORMAT: wgpu::TextureFormat = wgpu::TextureFormat::Rgba8Unorm;
     const GBUFFER_NORM_FORMAT: wgpu::TextureFormat = wgpu::TextureFormat::Rgba8Unorm;
 
-    const LIGHT_WORKGROUPS: u64 = 36;
+    const LIGHT_WORKGROUPS: u64 = 3 * 12;
     const LIGHT_WORKGROUP_SIZE: u64 = 64;
     const LIGHT_MAX_SEGMENTS_PER_INVOC: u64 = 10;
 
@@ -119,13 +124,18 @@ impl Renderer {
     const LIGHT_SMEARING: f64 = 0.9;
 
     const LIGHT_MAP_FORMAT: wgpu::TextureFormat = wgpu::TextureFormat::Rgba16Float;
+    const LIGHT_MAP_MIP_COUNT: u64 = 9;
 
     const FRAME_BUFFER_FORMAT: wgpu::TextureFormat = wgpu::TextureFormat::Rgba8Unorm;
 
     const WORLD_BUFFER_WIDTH: u32 = 1024;
     const WORLD_BUFFER_HEIGHT: u32 = 1024;
 
-    fn create_world_buffer(device: &wgpu::Device, format: wgpu::TextureFormat) -> wgpu::Texture {
+    fn create_world_buffer_with_usages(
+        device: &wgpu::Device,
+        format: wgpu::TextureFormat,
+        usages: wgpu::TextureUsages,
+    ) -> wgpu::Texture {
         device.create_texture(&wgpu::TextureDescriptor {
             label: Some("gbuffer"),
             size: wgpu::Extent3d {
@@ -137,9 +147,14 @@ impl Renderer {
             sample_count: 1,
             dimension: wgpu::TextureDimension::D2,
             format: format,
-            usage: wgpu::TextureUsages::RENDER_ATTACHMENT | wgpu::TextureUsages::TEXTURE_BINDING,
+            usage: wgpu::TextureUsages::RENDER_ATTACHMENT
+                | wgpu::TextureUsages::TEXTURE_BINDING
+                | usages,
             view_formats: &[format],
         })
+    }
+    fn create_world_buffer(device: &wgpu::Device, format: wgpu::TextureFormat) -> wgpu::Texture {
+        Self::create_world_buffer_with_usages(device, format, wgpu::TextureUsages::empty())
     }
 
     pub async fn new(window: Arc<Window>) -> anyhow::Result<Self> {
@@ -623,15 +638,19 @@ impl Renderer {
             view_formats: &[],
         });
 
-        let light_map_accum = Self::create_world_buffer(&device, Self::LIGHT_MAP_FORMAT);
+        let light_map_accum = Self::create_world_buffer_with_usages(
+            &device,
+            Self::LIGHT_MAP_FORMAT,
+            wgpu::TextureUsages::STORAGE_BINDING,
+        );
 
         let light_map_sampler = device.create_sampler(&wgpu::SamplerDescriptor {
             label: Some("light map sampler"),
             address_mode_u: wgpu::AddressMode::ClampToEdge,
             address_mode_v: wgpu::AddressMode::ClampToEdge,
             address_mode_w: wgpu::AddressMode::ClampToEdge,
-            min_filter: wgpu::FilterMode::Nearest,
-            mag_filter: wgpu::FilterMode::Nearest,
+            min_filter: wgpu::FilterMode::Linear,
+            mag_filter: wgpu::FilterMode::Linear,
             mipmap_filter: wgpu::MipmapFilterMode::Linear,
             ..Default::default()
         });
@@ -640,13 +659,21 @@ impl Renderer {
             mip_level_count: Some(1),
             ..Default::default()
         });
+
         let light_map_msaa_view =
             light_map_msaa.create_view(&wgpu::TextureViewDescriptor::default());
 
-        let light_accum_view = light_map_accum.create_view(&wgpu::TextureViewDescriptor {
-            mip_level_count: Some(1),
-            ..Default::default()
-        });
+        let light_accum_global_view =
+            light_map_accum.create_view(&wgpu::TextureViewDescriptor::default());
+
+        let light_accum_mip_views: [wgpu::TextureView; Self::LIGHT_MAP_MIP_COUNT as usize] =
+            std::array::from_fn(|i| {
+                light_map_accum.create_view(&wgpu::TextureViewDescriptor {
+                    base_mip_level: i as u32,
+                    mip_level_count: Some(1),
+                    ..Default::default()
+                })
+            });
 
         let light_map_bind_group_layout =
             device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
@@ -696,7 +723,7 @@ impl Renderer {
                 },
                 wgpu::BindGroupEntry {
                     binding: 1,
-                    resource: wgpu::BindingResource::TextureView(&light_accum_view),
+                    resource: wgpu::BindingResource::TextureView(&light_accum_global_view),
                 },
             ],
         });
@@ -850,6 +877,138 @@ impl Renderer {
             cache: None,
         });
 
+        let light_accum_mip_bind_group_layout =
+            device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
+                label: Some("light accum mip bind group layout"),
+                entries: &[
+                    wgpu::BindGroupLayoutEntry {
+                        binding: 0,
+                        ty: wgpu::BindingType::Texture {
+                            sample_type: wgpu::TextureSampleType::Float { filterable: true },
+                            view_dimension: wgpu::TextureViewDimension::D2,
+                            multisampled: false,
+                        },
+                        visibility: wgpu::ShaderStages::COMPUTE,
+                        count: None,
+                    },
+                    wgpu::BindGroupLayoutEntry {
+                        binding: 1,
+                        ty: wgpu::BindingType::StorageTexture {
+                            access: wgpu::StorageTextureAccess::WriteOnly,
+                            format: Self::LIGHT_MAP_FORMAT,
+                            view_dimension: wgpu::TextureViewDimension::D2,
+                        },
+                        visibility: wgpu::ShaderStages::COMPUTE,
+                        count: None,
+                    },
+                    wgpu::BindGroupLayoutEntry {
+                        binding: 2,
+                        ty: wgpu::BindingType::StorageTexture {
+                            access: wgpu::StorageTextureAccess::WriteOnly,
+                            format: Self::LIGHT_MAP_FORMAT,
+                            view_dimension: wgpu::TextureViewDimension::D2,
+                        },
+                        visibility: wgpu::ShaderStages::COMPUTE,
+                        count: None,
+                    },
+                    wgpu::BindGroupLayoutEntry {
+                        binding: 3,
+                        ty: wgpu::BindingType::StorageTexture {
+                            access: wgpu::StorageTextureAccess::WriteOnly,
+                            format: Self::LIGHT_MAP_FORMAT,
+                            view_dimension: wgpu::TextureViewDimension::D2,
+                        },
+                        visibility: wgpu::ShaderStages::COMPUTE,
+                        count: None,
+                    },
+                    wgpu::BindGroupLayoutEntry {
+                        binding: 4,
+                        ty: wgpu::BindingType::StorageTexture {
+                            access: wgpu::StorageTextureAccess::WriteOnly,
+                            format: Self::LIGHT_MAP_FORMAT,
+                            view_dimension: wgpu::TextureViewDimension::D2,
+                        },
+                        visibility: wgpu::ShaderStages::COMPUTE,
+                        count: None,
+                    },
+                ],
+            });
+
+        let light_accum_mip_bind_group_0 = device.create_bind_group(&wgpu::BindGroupDescriptor {
+            label: Some("light accum mip bind group 0"),
+            layout: &light_accum_mip_bind_group_layout,
+            entries: &[
+                wgpu::BindGroupEntry {
+                    binding: 0,
+                    resource: wgpu::BindingResource::TextureView(&light_accum_mip_views[0]),
+                },
+                wgpu::BindGroupEntry {
+                    binding: 1,
+                    resource: wgpu::BindingResource::TextureView(&light_accum_mip_views[1]),
+                },
+                wgpu::BindGroupEntry {
+                    binding: 2,
+                    resource: wgpu::BindingResource::TextureView(&light_accum_mip_views[2]),
+                },
+                wgpu::BindGroupEntry {
+                    binding: 3,
+                    resource: wgpu::BindingResource::TextureView(&light_accum_mip_views[3]),
+                },
+                wgpu::BindGroupEntry {
+                    binding: 4,
+                    resource: wgpu::BindingResource::TextureView(&light_accum_mip_views[4]),
+                },
+            ],
+        });
+        let light_accum_mip_bind_group_1 = device.create_bind_group(&wgpu::BindGroupDescriptor {
+            label: Some("light accum mip bind group 1"),
+            layout: &light_accum_mip_bind_group_layout,
+            entries: &[
+                wgpu::BindGroupEntry {
+                    binding: 0,
+                    resource: wgpu::BindingResource::TextureView(&light_accum_mip_views[4]),
+                },
+                wgpu::BindGroupEntry {
+                    binding: 1,
+                    resource: wgpu::BindingResource::TextureView(&light_accum_mip_views[5]),
+                },
+                wgpu::BindGroupEntry {
+                    binding: 2,
+                    resource: wgpu::BindingResource::TextureView(&light_accum_mip_views[6]),
+                },
+                wgpu::BindGroupEntry {
+                    binding: 3,
+                    resource: wgpu::BindingResource::TextureView(&light_accum_mip_views[7]),
+                },
+                wgpu::BindGroupEntry {
+                    binding: 4,
+                    resource: wgpu::BindingResource::TextureView(&light_accum_mip_views[8]),
+                },
+            ],
+        });
+
+        let light_accum_mip_shader = device.create_shader_module(wgpu::ShaderModuleDescriptor {
+            label: Some("light accum mip"),
+            source: wgpu::ShaderSource::Wgsl(include_wesl!("light_accum_mip").into()),
+        });
+
+        let light_accum_mip_pipeline_layout =
+            device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
+                label: Some("light accum mip pipeline layout"),
+                bind_group_layouts: &[Some(&light_accum_mip_bind_group_layout)],
+                immediate_size: 0,
+            });
+
+        let light_accum_mip_pipeline =
+            device.create_compute_pipeline(&wgpu::ComputePipelineDescriptor {
+                label: Some("light accum mip pipeline"),
+                layout: Some(&light_accum_mip_pipeline_layout),
+                module: &light_accum_mip_shader,
+                entry_point: Some("cs_main"),
+                compilation_options: wgpu::PipelineCompilationOptions::default(),
+                cache: None,
+            });
+
         let frame_buffer = device.create_texture(&wgpu::TextureDescriptor {
             label: Some("frame buffer"),
             size: wgpu::Extent3d {
@@ -965,10 +1124,14 @@ impl Renderer {
             light_map_sampler,
             light_map_view,
             light_map_msaa_view,
-            light_accum_view,
+            light_accum_global_view,
+            light_accum_mip_views,
 
             light_map_bind_group,
             light_accum_bind_group,
+
+            light_accum_mip_bind_group_0,
+            light_accum_mip_bind_group_1,
 
             frame_buffer,
 
@@ -976,6 +1139,7 @@ impl Renderer {
             light_segment_pipeline,
             light_draw_pipeline,
             light_accum_pipeline,
+            light_accum_mip_pipeline,
             compositor_pipeline,
         })
     }
@@ -1152,7 +1316,7 @@ impl Renderer {
             let mut light_accum_pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
                 label: Some("light accum pass"),
                 color_attachments: &[Some(wgpu::RenderPassColorAttachment {
-                    view: &self.light_accum_view,
+                    view: &self.light_accum_mip_views[0],
                     depth_slice: None,
                     resolve_target: None,
                     ops: wgpu::Operations {
@@ -1184,6 +1348,37 @@ impl Renderer {
             });
 
             light_accum_pass.draw(0..4, 0..1);
+        }
+
+        {
+            let mut light_accum_mip_pass =
+                encoder.begin_compute_pass(&wgpu::ComputePassDescriptor {
+                    label: Some("light accum mip pass"),
+                    ..Default::default()
+                });
+
+            light_accum_mip_pass.set_pipeline(&self.light_accum_mip_pipeline);
+            light_accum_mip_pass.set_bind_group(0, &self.light_accum_mip_bind_group_0, &[]);
+            light_accum_mip_pass.dispatch_workgroups(
+                Self::WORLD_BUFFER_WIDTH / 16,
+                Self::WORLD_BUFFER_HEIGHT / 16,
+                1,
+            );
+        }
+        {
+            let mut light_accum_mip_pass =
+                encoder.begin_compute_pass(&wgpu::ComputePassDescriptor {
+                    label: Some("light accum mip pass"),
+                    ..Default::default()
+                });
+
+            light_accum_mip_pass.set_pipeline(&self.light_accum_mip_pipeline);
+            light_accum_mip_pass.set_bind_group(0, &self.light_accum_mip_bind_group_1, &[]);
+            light_accum_mip_pass.dispatch_workgroups(
+                Self::WORLD_BUFFER_WIDTH / 16,
+                Self::WORLD_BUFFER_HEIGHT / 16,
+                1,
+            );
         }
 
         {

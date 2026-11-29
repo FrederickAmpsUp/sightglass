@@ -2,7 +2,7 @@
 //
 // SPDX-License-Identifier: GPL-3.0-only
 
-import package::{uniforms::uniforms, gbuffer_sample::sample_gbuffer};
+import package::{uniforms::uniforms, gbuffer_sample::sample_gbuffer, cubic::textureSampleBicubic};
 
 @group(2) @binding(0)
 var light_map_sampler: sampler;
@@ -40,7 +40,22 @@ fn fs_main(in: VertexOutput) -> FragmentOutput {
     var out: FragmentOutput;
 
     let gbuffer_sample = sample_gbuffer(in.world_position);
-    let light_map_sample = textureSample(light_map, light_map_sampler, vec2<f32>(in.world_position.x / 1024.0, in.world_position.y / 1024.0));
+
+    var light_map_sample = vec4<f32>(0.0, 0.0, 0.0, 0.0);
+    var light_map_sample_weight = 0.0;
+
+    // nearest sample the lowest LOD for detail
+    light_map_sample += textureLoad(light_map, vec2<u32>(u32(in.world_position.x), u32(in.world_position.y)), 0);
+    light_map_sample_weight += 1.0;
+
+    for (var i = 1u; i < 8u; i++) {
+        let weight = 1.0 / f32(i + 1u);
+        light_map_sample += 
+            textureSampleBicubic(light_map, light_map_sampler,
+            vec2<f32>(in.world_position.x / 1024.0, in.world_position.y / 1024.0), i) * weight;
+        light_map_sample_weight += weight;
+    }
+    light_map_sample /= light_map_sample_weight;
 
     var col: vec3<f32>;
     col = light_map_sample.rgb;

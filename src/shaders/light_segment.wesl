@@ -8,7 +8,8 @@ import package::materials::{
     MATERIAL_REFRACTOR, MATERIAL_DIFFUSER, REFRACTOR_IOR, get_ior,
     is_transparent
 };
-import package::lygia::generative::random::random::random;
+
+import package::random::{random1,random_in_unit_circle};
 
 struct DrawIndirectArgs {
     vertex_count: atomic<u32>,
@@ -46,24 +47,27 @@ fn push_vertex(position: vec2<f32>, color: vec4<f32>) {
 fn cs_main(@builtin(global_invocation_id) gid: vec3<u32>) {
     let index = gid.x;
 
-    let total_invocations = (f32(uniforms.light_segment_workgroups) * 64.0);
+    let u_total_invocations = uniforms.light_segment_workgroups * 64;
+    let total_invocations = f32(u_total_invocations);
+
+    var seed = index + u32(uniforms.time * 512.0) * u_total_invocations;
 
     let theta = 6.28318 * f32(index) / total_invocations
-        + (random(f32(index) + uniforms.time) * 2.0 - 1.0) * (3.14159 / total_invocations);
+        + (random1(&seed) * 2.0 - 1.0) * (3.14159 / total_invocations);
 
-    var rd = normalize(vec2<f32>(cos(theta), sin(theta)));
+    //var rd = normalize(vec2<f32>(0.0, -1.0) + 0.1 * vec2<f32>(cos(theta), sin(theta)));
+    var rd = vec2<f32>(cos(theta), sin(theta));
 
     var ray_pos = vec2<f32>(512.0, 512.0/* + sin(uniforms.time) * 16.0*/);
 
     //var rd = vec2<f32>(-1.0, 0.0);
-    //var ray_pos = vec2<f32>(512.0, 512.0+2.0*random(f32(index)+uniforms.time));
+    //var ray_pos = vec2<f32>(512.0, 512.0+2.0*random1(&seed));
 
-        // this is for spectral dispersion (later)
-    let channel = (index + u32(random(uniforms.time) * 512.0)) % 3;
     let color_mag = 64.0 / total_invocations;
-    var color = vec4<f32>(color_mag * f32(channel == 0), color_mag * f32(channel == 1), color_mag * f32(channel == 2), 1.0/3.0) * 3.0;
-    //var color = vec4<f32>(color_mag, color_mag, color_mag, 1.0);
-
+    let channel = (index + u32(random1(&seed) * 512.0)) % 3;
+    var col_channel = vec3<f32>(color_mag * f32(channel == 0), color_mag * f32(channel == 1), color_mag * f32(channel == 2));
+    var color = vec4<f32>(color_mag, color_mag, color_mag, 1.0);
+    
     var mat_type = sample_gbuffer(ray_pos).gb_type;
     var ior = get_ior(mat_type, channel);
 
@@ -85,9 +89,13 @@ fn cs_main(@builtin(global_invocation_id) gid: vec3<u32>) {
         let new_mat_type = gbuffer_sample.gb_type;
         let new_ior = get_ior(new_mat_type, channel);
 
+        // make rd and norm point in the same direction
         norm *= -sign(dot(rd, norm));
 
         if (is_transparent(mat_type) && is_transparent(new_mat_type)) {
+            let energy = length(color.rgb);
+            color *= vec4<f32>(col_channel, 1.0/3.0) * 3.0; // we have to pick a channel at this point for dispersion to work
+            color *= energy / length(color.rgb);
             let refracted = refract(rd, norm, ior / new_ior);
             if (dot(refracted, refracted) < 0.5) { // total internal reflection
                 rd = reflect(rd, norm);
@@ -102,22 +110,22 @@ fn cs_main(@builtin(global_invocation_id) gid: vec3<u32>) {
 
             switch new_mat_type {
                 case MATERIAL_REFLECTOR: {
+                    rd = reflect(rd, norm);
                     break;
-                    // TODO
                 }
-                case MATERIAL_RESERVED : {
+                case MATERIAL_RESERVED : { // absorber?
                     // TODO
                 }
                 case MATERIAL_DIFFUSER : {
-                    // TODO
+                    rd = normalize(random_in_unit_circle(&seed));
+                    rd *= sign(dot(rd, norm));
                 }
 
                 default: {}
             }
-            if (new_mat_type == MATERIAL_DIFFUSER) { break; }
 
-            mat_type = new_mat_type;
-            ior = new_ior;
+            //mat_type = new_mat_type;
+            //ior = new_ior;
         }
     }
 
