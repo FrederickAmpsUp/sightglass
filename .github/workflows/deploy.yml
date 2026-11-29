@@ -30,6 +30,10 @@ jobs:
         with:
           github_access_token: ${{ secrets.GITHUB_TOKEN }}
 
+      - name: Install wasm-pack
+        run: |
+          cargo install wasm-pack
+
       - name: Build game
         run: |
           nix develop --command ./build_web.sh
