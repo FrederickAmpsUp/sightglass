@@ -19,10 +19,17 @@ SerSceneTemplate(
             )
         ),
         (
-            template_filename: "block_diffuser.ron",
+            template_filename: "block_reflector.ron",
             transform: Transform (
                 position: Vec2(512.0, 576.0),
                 rotation: 0.4
+            )
+        ),
+        (
+            template_filename: "circle_diffuser.ron",
+            transform: Transform (
+                position: Vec2(512.0, 448.0),
+                rotation: 0.0
             )
         )
     ]

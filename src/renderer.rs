@@ -32,7 +32,8 @@ struct Uniforms {
 #[derive(Copy, Clone, Default, Pod, Zeroable)]
 struct LightSegmentVertex {
     pub position: glam::Vec2,
-    pub color: u32, // packed RGBA8unorm
+    pub color_rg: glam::Vec2,
+    pub color_ba: glam::Vec2,
 }
 
 pub struct Renderer {
@@ -783,8 +784,8 @@ impl Renderer {
                             shader_location: 0,
                         },
                         wgpu::VertexAttribute {
-                            format: wgpu::VertexFormat::Uint32,
-                            offset: offset_of!(LightSegmentVertex, color) as u64,
+                            format: wgpu::VertexFormat::Float32x4,
+                            offset: offset_of!(LightSegmentVertex, color_rg) as u64,
                             shader_location: 1,
                         },
                     ],

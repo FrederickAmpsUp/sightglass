@@ -2,7 +2,7 @@
 //
 // SPDX-License-Identifier: GPL-3.0-only
 
-import package::uniforms::uniforms;
+import package::{uniforms::uniforms, rotate::rotate2d};
 
 struct VertexInput {
     @builtin(vertex_index) vertex_index: u32,
@@ -48,15 +48,6 @@ fn sample_sprite(vo: VertexOutput) -> SpriteSample {
     out.s_norm = textureLoad(sprite_norm, pxl, 0).rgba;
 
     return out;
-}
-
-fn rotate2d(theta: f32) -> mat2x2<f32> {
-    let c = cos(theta);
-    let s = sin(theta);
-    return mat2x2<f32>(
-        vec2<f32>(c, s),
-        vec2<f32>(-s, c)
-    );
 }
 
 @vertex

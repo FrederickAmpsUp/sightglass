@@ -35,6 +35,8 @@ fn vs_main(@builtin(vertex_index) vertex_index: u32) -> VertexOutput {
     return out;
 }
 
+const BLOCKY_LIGHT = false;
+
 @fragment
 fn fs_main(in: VertexOutput) -> FragmentOutput {
     var out: FragmentOutput;
@@ -44,11 +46,18 @@ fn fs_main(in: VertexOutput) -> FragmentOutput {
     var light_map_sample = vec4<f32>(0.0, 0.0, 0.0, 0.0);
     var light_map_sample_weight = 0.0;
 
-    // nearest sample the lowest LOD for detail
-    light_map_sample += textureLoad(light_map, vec2<u32>(u32(in.world_position.x), u32(in.world_position.y)), 0);
-    light_map_sample_weight += 1.0;
+    var i: u32;
+    if (BLOCKY_LIGHT) {
+        // nearest sample the lowest LOD for detail
+        light_map_sample += textureLoad(light_map, vec2<u32>(u32(in.world_position.x), u32(in.world_position.y)), 0);
+        light_map_sample_weight += 1.0;
+    
+        i = 1u;
+    } else {
+        i = 0u;
+    }
 
-    for (var i = 1u; i < 8u; i++) {
+    for (; i < 8u; i++) {
         let weight = 1.0 / f32(i + 1u);
         light_map_sample += 
             textureSampleBicubic(light_map, light_map_sampler,
@@ -59,7 +68,14 @@ fn fs_main(in: VertexOutput) -> FragmentOutput {
 
     var col: vec3<f32>;
     col = light_map_sample.rgb;
+
+    if (gbuffer_sample.gb_type > 0u) {
+        col *= gbuffer_sample.gb_albd.rgb;
+    }
+
     col = max(col, vec3<f32>(0.0)); // remove negatives
+
+    col = col / (col + 0.5); // Reinhard tone mapping
 
     out.frame_buf = vec4<f32>(col, 1.0);
     out.frame_buf = pow(out.frame_buf, vec4<f32>(1.0 / 2.2, 1.0 / 2.2, 1.0 / 2.2, 1.0));

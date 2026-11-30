@@ -56,8 +56,9 @@ impl Engine {
         }
 
         if let Some(scene) = &mut self.scene {
+            scene.game_objects[3].transform.rotation += dt * 0.5;
             for go in &mut scene.game_objects {
-                go.transform.rotation += dt;
+                //go.transform.rotation += dt * 0.1;
             }
         }
 
