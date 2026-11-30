@@ -55,10 +55,10 @@ fn cs_main(@builtin(global_invocation_id) gid: vec3<u32>) {
     let theta = 6.28318 * f32(index) / total_invocations
         + (random1(&seed) * 2.0 - 1.0) * (3.14159 / total_invocations);
 
-    var rd = normalize(vec2<f32>(0.15 * (random1(&seed) * 2.0 - 1.0), 1.0));
+    var rd = normalize(vec2<f32>(0.25 * (random1(&seed) * 2.0 - 1.0), -1.0));
     //var rd = vec2<f32>(cos(theta), sin(theta));
 
-    var ray_pos = vec2<f32>(512.0, 512.0/* + sin(uniforms.time) * 16.0*/);
+    var ray_pos = vec2<f32>(512.0, 575.0/* + sin(uniforms.time) * 16.0*/);
     ray_pos += random_in_unit_circle(&seed) * 2.0;
 
     //var rd = vec2<f32>(-1.0, 0.0);

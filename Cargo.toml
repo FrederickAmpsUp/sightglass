@@ -36,8 +36,9 @@ clap = { version = "4.3.14", features = ["derive"] }
 env_logger = "0.11.12"
 etagere = "0.3.0"
 futures = "0.3.34"
-glam = { version = "0.34.3", features = ["bytemuck", "serde"] }
+glam = { version = "0.33", features = ["serde", "bytemuck"] }
 log = "0.4.35"
+rapier2d = "0.36.1"
 ron = "0.12.3"
 serde = { version = "1.0.229", features = ["derive"] }
 web-time = "1.1.0"

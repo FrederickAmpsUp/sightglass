@@ -35,7 +35,7 @@ fn vs_main(@builtin(vertex_index) vertex_index: u32) -> VertexOutput {
     return out;
 }
 
-const BLOCKY_LIGHT = false;
+const BLOCKY_LIGHT = true; 
 
 @fragment
 fn fs_main(in: VertexOutput) -> FragmentOutput {

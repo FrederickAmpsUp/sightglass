@@ -4,7 +4,7 @@ SerSceneTemplate(
         width: 256.0,
     ),
     game_objects: [
-        (
+        /*(
             template_filename: "convex_refractor.ron",
             transform: Transform (
                 position: Vec2(576.0, 512.0),
@@ -24,7 +24,7 @@ SerSceneTemplate(
                 position: Vec2(512.0, 576.0),
                 rotation: 0.4
             )
-        ),
+        ),*/
         (
             template_filename: "circle_diffuser.ron",
             transform: Transform (

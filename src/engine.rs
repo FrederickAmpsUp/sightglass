@@ -8,9 +8,14 @@ use winit::{event_loop::ActiveEventLoop, keyboard::KeyCode, window::Window};
 
 use crate::{assets::AssetManager, clock::Clock, renderer::Renderer, scene::Scene};
 
+use rapier2d::prelude::*;
+
 pub struct Engine {
     pub renderer: Renderer,
     pub asset_manager: AssetManager,
+
+    pub physics_world: PhysicsWorld,
+    pub ball_body_handle: RigidBodyHandle,
 
     pub clock: Clock,
     pub scene: Option<Scene>,
@@ -22,12 +27,27 @@ impl Engine {
     pub async fn new(window: Arc<Window>) -> anyhow::Result<Self> {
         let asset_manager = AssetManager::new();
 
-        let test_scene: Arc<crate::assets::SceneTemplate> =
-            asset_manager.get_or_load("test_scene.ron").await?;
+        let mut physics_world = PhysicsWorld::new();
+
+        physics_world.gravity = Vec2 { x: 0.0, y: -5.0 };
+
+        physics_world.insert_collider(
+            ColliderBuilder::cuboid(1024.0, 16.0)
+                .translation(Vec2 { x: 512.0, y: 488.0 })
+                .restitution(1.0),
+            None,
+        );
+
+        let (ball_body_handle, _) = physics_world.insert(
+            RigidBodyBuilder::dynamic().translation(Vector::new(512.0, 576.0)),
+            ColliderBuilder::ball(8.0).restitution(1.0),
+        );
 
         Ok(Self {
             renderer: Renderer::new(window.clone()).await?,
             asset_manager,
+            physics_world,
+            ball_body_handle,
             clock: Clock::new(),
             scene: None,
             window,
@@ -55,11 +75,12 @@ impl Engine {
             }
         }
 
+        self.physics_world.integration_parameters.dt = dt;
+        self.physics_world.step();
+
         if let Some(scene) = &mut self.scene {
-            scene.game_objects[3].transform.rotation += dt * 0.5;
-            for go in &mut scene.game_objects {
-                //go.transform.rotation += dt * 0.1;
-            }
+            scene.game_objects[0].transform.position =
+                self.physics_world.bodies[self.ball_body_handle].translation();
         }
 
         Ok(())
