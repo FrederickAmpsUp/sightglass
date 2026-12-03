@@ -45,18 +45,9 @@ impl Engine {
         self.renderer.resize(width, height)
     }
 
-    pub fn update(&mut self) -> anyhow::Result<()> {
-        let (time, dt) = self.clock.tick();
-
-        self.renderer.set_time(time);
-        if self.scene.is_none() {
-            if let Some(scene_template) = self.asset_manager.try_load("test_scene.ron") {
-                self.scene = Some(Scene::from_template(self, &scene_template)?);
-            }
-        }
-
+    fn spawn_physics_objects(&mut self) -> anyhow::Result<()> {
         if let Some(scene) = &mut self.scene {
-            let entities = scene
+            let entities: Vec<_> = scene
                 .ecs_world
                 .query::<(hecs::Entity, (&RigidBodyBuilder, &ColliderBuilder))>()
                 .iter()
@@ -68,15 +59,14 @@ impl Engine {
                     .ecs_world
                     .remove::<(RigidBodyBuilder, ColliderBuilder)>(entity)?;
 
-                let initial_transform;
-                if let Ok(transform) = scene.ecs_world.get::<&Transform>(entity) {
-                    initial_transform = *transform;
-                } else {
-                    initial_transform = Transform::IDENTITY;
-                    scene
-                        .ecs_world
-                        .insert_one(entity, initial_transform.clone());
-                }
+                let initial_transform = scene
+                    .ecs_world
+                    .get::<&Transform>(entity)
+                    .map_or(Transform::IDENTITY, |r| (*r).clone());
+
+                scene
+                    .ecs_world
+                    .insert_one(entity, initial_transform.clone());
 
                 let body = body
                     .translation(initial_transform.position)
@@ -92,13 +82,11 @@ impl Engine {
         Ok(())
     }
 
-    pub fn render(&mut self) -> anyhow::Result<()> {
-        self.window.request_redraw();
-
+    fn insert_loaded_sprites(&mut self) -> anyhow::Result<()> {
         if let Some(scene) = &mut self.scene {
             use crate::entity::components;
 
-            let mut loaded_sprites = Vec::new();
+            let mut cb = hecs::CommandBuffer::new();
 
             // update any nonloaded sprites to loaded
             for (entity, components::SpriteLoading { filename }) in scene
@@ -116,17 +104,61 @@ impl Engine {
                         &sprite_file,
                         &self.renderer.queue,
                     )?;
-                    loaded_sprites.push((entity, id));
+                    cb.insert_one(entity, id);
+                    cb.remove_one::<components::SpriteLoading>(entity);
                 }
             }
+            cb.run_on(&mut scene.ecs_world);
+        }
 
-            for (entity, id) in loaded_sprites {
-                scene.ecs_world.insert_one(entity, id)?;
-                scene
-                    .ecs_world
-                    .remove_one::<components::SpriteLoading>(entity)?;
+        Ok(())
+    }
+
+    fn update_physics(&mut self, dt: f32) -> anyhow::Result<()> {
+        if let Some(scene) = &mut self.scene {
+            scene.physics_world.integration_parameters.dt = dt;
+            scene.physics_world.step();
+
+            let mut cb = hecs::CommandBuffer::new();
+            for (entity, (body_handle, _)) in scene
+                .ecs_world
+                .query_mut::<(hecs::Entity, (&mut RigidBodyHandle, &mut Transform))>()
+            {
+                let Some(body) = scene.physics_world.bodies.get(*body_handle) else {
+                    anyhow::bail!("failed to retrieve rigidbody");
+                };
+                let transform = Transform {
+                    position: Vec2::new(body.translation().x, body.translation().y),
+                    rotation: body.rotation().angle(),
+                };
+                cb.insert_one(entity, transform);
+            }
+            cb.run_on(&mut scene.ecs_world);
+        }
+
+        Ok(())
+    }
+
+    pub fn update(&mut self) -> anyhow::Result<()> {
+        let (time, dt) = self.clock.tick();
+
+        self.spawn_physics_objects()?;
+        self.update_physics(dt)?;
+
+        self.renderer.set_time(time);
+        if self.scene.is_none() {
+            if let Some(scene_template) = self.asset_manager.try_load("test_scene.Scene.ron") {
+                self.load_scene_from_template(&scene_template);
             }
         }
+
+        Ok(())
+    }
+
+    pub fn render(&mut self) -> anyhow::Result<()> {
+        self.window.request_redraw();
+
+        self.insert_loaded_sprites()?;
 
         if let Some(scene) = &self.scene {
             //self.renderer.set_viewport(&scene.viewport);
