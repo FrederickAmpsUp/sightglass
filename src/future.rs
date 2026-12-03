@@ -9,7 +9,7 @@ pub fn spawn_task<F>(fut: F)
 where
     F: Future<Output = ()> + Send + 'static,
 {
-    let _ = smol::spawn(fut);
+    smol::spawn(fut).detach();
 }
 
 #[cfg(target_arch = "wasm32")]
