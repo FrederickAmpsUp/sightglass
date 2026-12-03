@@ -1500,7 +1500,7 @@ impl Renderer {
             .map(|object| GBufferInstanceInput {
                 position: object.transform.position,
                 rotation: object.transform.rotation,
-                size: glam::Vec2::new(object.size.0 as f32, object.size.1 as f32),
+                size: glam::Vec2::new(object.sprite_size.0 as f32, object.sprite_size.1 as f32),
                 texture_offset: self
                     .sprite_atlas
                     .get_offset(object.sprite_id.clone())

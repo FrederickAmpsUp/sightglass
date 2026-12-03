@@ -1,0 +1,7 @@
+pub mod components {
+    pub struct Label(pub String);
+    pub struct SpriteLoading {
+        pub filename: String,
+    }
+    pub struct Inhabitable;
+} // mod components

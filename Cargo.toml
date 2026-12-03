@@ -37,8 +37,9 @@ env_logger = "0.11.12"
 etagere = "0.3.0"
 futures = "0.3.34"
 glam = { version = "0.33", features = ["serde", "bytemuck"] }
+hecs = "0.11.2"
 log = "0.4.35"
-rapier2d = "0.36.1"
+rapier2d = { version = "0.36.1", features = ["serde-serialize"] }
 ron = "0.12.3"
 serde = { version = "1.0.229", features = ["derive"] }
 web-time = "1.1.0"

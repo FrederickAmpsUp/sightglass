@@ -9,119 +9,104 @@ use std::{
 };
 
 use anyhow::anyhow;
-use aseprite::AsepriteFile;
 use futures::{future::try_join_all, lock::Mutex};
-use serde::{Deserialize, Serialize};
 
-use crate::transform::Transform;
-use crate::viewport::Viewport;
+pub mod ser {
+    use crate::transform::Transform;
+    use rapier2d::prelude::*;
+    use serde::{Deserialize, Serialize};
+    use std::sync::Arc;
 
-// the future must be Send on native and !Send on web
-#[cfg(target_arch = "wasm32")]
-pub trait FromAssets: Sized + Send + Sync {
-    fn from_assets(
-        asset_manager: &AssetManagerInner,
-        filename: &str,
-    ) -> impl std::future::Future<Output = anyhow::Result<Self>>;
-}
-
-#[cfg(not(target_arch = "wasm32"))]
-pub trait FromAssets: Sized + Send + Sync {
-    fn from_assets(
-        asset_manager: &AssetManagerInner,
-        filename: &str,
-    ) -> impl std::future::Future<Output = anyhow::Result<Self>> + std::marker::Send;
-}
-
-#[derive(Serialize, Deserialize)]
-struct SerGameObjectTemplate {
-    size: (u32, u32),
-    sprite_filename: String,
-}
-
-pub struct GameObjectTemplate {
-    pub size: (u32, u32),
-    pub sprite_filename: String,
-    pub sprite: Arc<AsepriteFile>,
-}
-
-impl FromAssets for GameObjectTemplate {
-    async fn from_assets(
-        asset_manager: &AssetManagerInner,
-        filename: &str,
-    ) -> anyhow::Result<Self> {
-        let bytes = load_asset(filename).await?;
-        let ser_self: SerGameObjectTemplate = ron::from_str(str::from_utf8(&bytes)?)?;
-
-        let sprite = asset_manager
-            .get_or_load::<aseprite::AsepriteFile>(&ser_self.sprite_filename)
-            .await?;
-
-        Ok(Self {
-            size: ser_self.size,
-            sprite_filename: ser_self.sprite_filename,
-            sprite,
-        })
+    #[derive(Serialize, Deserialize)]
+    pub struct Scene {
+        pub entities: Vec<EntityTemplate>,
     }
-}
 
-impl FromAssets for aseprite::AsepriteFile {
-    async fn from_assets(
-        _asset_manager: &AssetManagerInner,
-        filename: &str,
-    ) -> anyhow::Result<Self> {
-        let bytes = load_asset(filename).await?;
-        Ok(AsepriteFile::from_reader(&bytes[..])?)
+    #[derive(Serialize, Deserialize)]
+    pub struct EntityTemplate {
+        pub template: Option<String>, // ser file containing another GameObjectTemplate
+        pub components: Vec<Component>,
     }
-}
 
-#[derive(Serialize, Deserialize)]
-struct SerSceneGameObjectInstantiation {
-    template_filename: String,
-    transform: Transform,
-}
+    #[derive(Serialize, Deserialize, Clone)]
+    pub enum Component {
+        Label(String),
+        Sprite { filename: String },
+        RigidBody(RigidBodyType, ColliderBuilder),
+        Inhabitable,
+        InitialTransform(Transform),
+    }
 
-#[derive(Serialize, Deserialize)]
-struct SerSceneTemplate {
-    initial_viewport: Viewport,
-    game_objects: Vec<SerSceneGameObjectInstantiation>,
-}
+    impl super::FromAssets for Scene {
+        fn from_assets<'a>(
+            asset_manager: &'a super::AssetManagerInner,
+            filename: &'a str,
+        ) -> super::AssetFuture<'a, Self> {
+            Box::pin(async move {
+                let bytes = super::load_asset(filename).await?;
 
-pub struct SceneGameObjectInstantiation {
-    pub template: Arc<GameObjectTemplate>,
-    pub transform: Transform,
-}
+                let mut ser_self: Self = ron::from_str(str::from_utf8(&bytes)?)?;
 
-pub struct SceneTemplate {
-    pub initial_viewport: Viewport,
-    pub game_objects: Vec<SceneGameObjectInstantiation>,
-}
+                for entity in &mut ser_self.entities {
+                    entity.resolve_dependencies(asset_manager).await?;
+                }
 
-impl FromAssets for SceneTemplate {
-    async fn from_assets(
-        asset_manager: &AssetManagerInner,
-        filename: &str,
-    ) -> anyhow::Result<Self> {
-        let bytes = load_asset(filename).await?;
-        let ser_self: SerSceneTemplate = ron::from_str(str::from_utf8(&bytes)?)?;
-
-        let game_objects = try_join_all(ser_self.game_objects.iter().map(async |ser_go| {
-            let template: Arc<GameObjectTemplate> =
-                asset_manager.get_or_load(&ser_go.template_filename).await?;
-
-            Ok::<_, anyhow::Error>(SceneGameObjectInstantiation {
-                template,
-                transform: ser_go.transform,
+                Ok(ser_self)
             })
-        }))
-        .await?;
-
-        Ok(Self {
-            initial_viewport: ser_self.initial_viewport,
-            game_objects,
-        })
+        }
     }
-}
+
+    impl EntityTemplate {
+        async fn resolve_dependencies(
+            &mut self,
+            asset_manager: &super::AssetManagerInner,
+        ) -> anyhow::Result<()> {
+            // cache all sprites
+            for component in &self.components {
+                if let Component::Sprite { filename } = component {
+                    let _: Arc<aseprite::AsepriteFile> =
+                        asset_manager.get_or_load(&filename).await?;
+                }
+            }
+
+            if let Some(template_filename) = &self.template {
+                // TODO: cycle detection, maybe
+                let ser_template: Arc<Self> = asset_manager.get_or_load(template_filename).await?;
+                self.components
+                    .splice(0..0, ser_template.components.iter().cloned());
+            }
+
+            Ok(())
+        }
+    }
+
+    impl super::FromAssets for EntityTemplate {
+        fn from_assets<'a>(
+            asset_manager: &'a super::AssetManagerInner,
+            filename: &'a str,
+        ) -> super::AssetFuture<'a, Self> {
+            Box::pin(async move {
+                let bytes = super::load_asset(filename).await?;
+                // TODO: detect magic string and load binary
+                let mut ser_self: Self = ron::from_str(str::from_utf8(&bytes)?)?;
+                ser_self.resolve_dependencies(asset_manager).await?;
+                Ok(ser_self)
+            })
+        }
+    }
+
+    impl super::FromAssets for aseprite::AsepriteFile {
+        fn from_assets<'a>(
+            _asset_manager: &'a super::AssetManagerInner,
+            filename: &'a str,
+        ) -> super::AssetFuture<'a, Self> {
+            Box::pin(async move {
+                let bytes = super::load_asset(filename).await?;
+                Ok(aseprite::AsepriteFile::from_reader(&bytes[..])?)
+            })
+        }
+    }
+} // mod ser
 
 pub struct AssetManagerInner {
     assets: Mutex<HashMap<(TypeId, String), Arc<dyn Any + Send + Sync>>>,
@@ -156,11 +141,12 @@ impl AssetManagerInner {
         }
 
         let asset = T::from_assets(self, filename).await?;
+
         let asset_arc = Arc::new(asset);
         let gen_asset_arc = Arc::clone(&asset_arc) as Arc<dyn Any + Send + Sync>;
 
         let mut cache = self.assets.lock().await;
-        cache.insert(key, gen_asset_arc);
+        cache.insert(key.clone(), gen_asset_arc);
 
         Ok(asset_arc)
     }
@@ -181,7 +167,7 @@ impl AssetManagerInner {
         }
 
         // if we are already loading the asset we must wait
-        if let Some(_) = self.active_loads.try_lock()?.get(&key) {
+        if !self.active_loads.try_lock()?.insert(key.clone()) {
             return None;
         }
 
@@ -191,6 +177,8 @@ impl AssetManagerInner {
             if let Err(e) = this.get_or_load::<T>(&move_filename).await {
                 log::error!("error while loading asset: {}", e);
             }
+
+            this.active_loads.lock().await.remove(&key);
         });
 
         None
@@ -219,6 +207,21 @@ impl AssetManager {
     pub fn try_load<T: 'static + FromAssets>(&self, filename: &str) -> Option<Arc<T>> {
         self.inner.try_load(filename)
     }
+}
+
+// the future must be Send on native and !Send on web
+#[cfg(target_arch = "wasm32")]
+type AssetFuture<'a, T> = std::pin::Pin<Box<dyn futures::Future<Output = anyhow::Result<T>> + 'a>>;
+
+type AssetFuture<'a, T> =
+    std::pin::Pin<Box<dyn futures::Future<Output = anyhow::Result<T>> + Send + 'a>>;
+
+#[cfg(not(target_arch = "wasm32"))]
+pub trait FromAssets: Sized + Send + Sync {
+    fn from_assets<'a>(
+        asset_manager: &'a AssetManagerInner,
+        filename: &'a str,
+    ) -> AssetFuture<'a, Self>;
 }
 
 #[cfg(not(target_arch = "wasm32"))]
