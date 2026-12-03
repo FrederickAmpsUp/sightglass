@@ -2,7 +2,11 @@
 //
 // SPDX-License-Identifier: GPL-3.0-only
 
-use crate::{game_object::GameObject, sprite_atlas::SpriteAtlas, viewport::Viewport};
+use crate::{
+    sprite_atlas::{SpriteAtlas, SpriteId},
+    transform::Transform,
+    viewport::Viewport,
+};
 use bytemuck::{offset_of, Pod, Zeroable};
 use std::sync::Arc;
 use wesl::include_wesl;
@@ -1494,17 +1498,19 @@ impl Renderer {
         Ok(())
     }
 
-    pub fn update_gameobjects(&mut self, game_objects: &[GameObject]) -> anyhow::Result<()> {
-        let instances: Vec<GBufferInstanceInput> = game_objects
+    pub fn update_entities(&mut self, ecs_world: &hecs::World) -> anyhow::Result<()> {
+        let instances: Vec<GBufferInstanceInput> = ecs_world
+            .query::<(&Transform, &SpriteId)>()
             .iter()
-            .map(|object| GBufferInstanceInput {
-                position: object.transform.position,
-                rotation: object.transform.rotation,
-                size: glam::Vec2::new(object.sprite_size.0 as f32, object.sprite_size.1 as f32),
+            .map(|(transform, sprite_id)| GBufferInstanceInput {
+                position: transform.position,
+                rotation: transform.rotation,
+                size: glam::UVec2::from(self.sprite_atlas.get_size(sprite_id).unwrap_or((0, 0)))
+                    .as_vec2(),
                 texture_offset: self
                     .sprite_atlas
-                    .get_offset(object.sprite_id.clone())
-                    .unwrap()
+                    .get_offset(sprite_id)
+                    .unwrap_or((0, 0))
                     .into(),
             })
             .collect();

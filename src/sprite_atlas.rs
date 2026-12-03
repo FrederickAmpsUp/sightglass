@@ -153,8 +153,13 @@ impl SpriteAtlas {
         Ok(id)
     }
 
-    pub fn get_offset(&self, sprite_id: SpriteId) -> Option<(u32, u32)> {
+    pub fn get_offset(&self, sprite_id: &SpriteId) -> Option<(u32, u32)> {
         let region = self.regions.get(sprite_id.0 as usize)?;
         Some((region.x, region.y))
+    }
+
+    pub fn get_size(&self, sprite_id: &SpriteId) -> Option<(u32, u32)> {
+        let region = self.regions.get(sprite_id.0 as usize)?;
+        Some((region.width, region.height))
     }
 }
