@@ -28,7 +28,7 @@ pub mod ser {
         pub components: Vec<Component>,
     }
 
-    #[derive(Serialize, Deserialize, Clone)]
+    #[derive(Serialize, Deserialize, Clone, Debug)]
     pub enum Component {
         Label(String),
         Sprite { filename: String },
@@ -90,6 +90,7 @@ pub mod ser {
                 // TODO: detect magic string and load binary
                 let mut ser_self: Self = ron::from_str(str::from_utf8(&bytes)?)?;
                 ser_self.resolve_dependencies(asset_manager).await?;
+                ser_self.template = None;
                 Ok(ser_self)
             })
         }
@@ -175,10 +176,12 @@ impl AssetManagerInner {
         let move_filename = filename.to_owned();
         crate::future::spawn_task(async move {
             if let Err(e) = this.get_or_load::<T>(&move_filename).await {
-                log::error!("error while loading asset: {}", e);
+                log::error!("error while loading asset {}: {}", &move_filename, e);
+            } else {
+                // block retries on fail
+                // TODO: make this more sophisticated
+                this.active_loads.lock().await.remove(&key);
             }
-
-            this.active_loads.lock().await.remove(&key);
         });
 
         None
@@ -213,10 +216,10 @@ impl AssetManager {
 #[cfg(target_arch = "wasm32")]
 type AssetFuture<'a, T> = std::pin::Pin<Box<dyn futures::Future<Output = anyhow::Result<T>> + 'a>>;
 
+#[cfg(not(target_arch = "wasm32"))]
 type AssetFuture<'a, T> =
     std::pin::Pin<Box<dyn futures::Future<Output = anyhow::Result<T>> + Send + 'a>>;
 
-#[cfg(not(target_arch = "wasm32"))]
 pub trait FromAssets: Sized + Send + Sync {
     fn from_assets<'a>(
         asset_manager: &'a AssetManagerInner,
