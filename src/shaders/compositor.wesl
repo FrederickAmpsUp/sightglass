@@ -70,7 +70,7 @@ fn fs_main(in: VertexOutput) -> FragmentOutput {
     col = light_map_sample.rgb;
 
     if (gbuffer_sample.gb_type > 0u) {
-        col *= gbuffer_sample.gb_albd.rgb;
+        col *= gbuffer_sample.gb_albd.rgb * 0.75;
     }
 
     col = max(col, vec3<f32>(0.0)); // remove negatives

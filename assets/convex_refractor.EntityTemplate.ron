@@ -1,4 +1,9 @@
-SerGameObjectTemplate(
-    size: (32, 16),
-    sprite_filename: "convex_refractor.ase"
+EntityTemplate(
+    components: [
+        Label("convex refractor EntityTemplate"),
+        Sprite(
+            filename: "convex_refractor.ase"
+        ),
+        CollisionShape(CapsuleX(half_height: 8.0, radius: 8.0))
+    ]
 )

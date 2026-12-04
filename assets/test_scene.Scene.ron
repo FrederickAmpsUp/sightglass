@@ -1,26 +1,30 @@
 Scene(
     entities: [
         EntityTemplate(
-            templates: ["circle_diffuser.EntityTemplate.ron"],
+            templates: ["convex_refractor.EntityTemplate.ron"],
             components: [
-                Label("diffuser"),
+                Label("object"),
                 InitialTransform(Transform(
-                    position: Vec2(512.0, 512.0),
-                    rotation: 0.0
+                    position: Vec2(517.0, 448.0),
+                    rotation: 1.0
                 )),
                 RigidBodyType(Dynamic),
-                Density(1.0)
+                Bounciness(1.0),
+                Friction(1.0),
+                Density(1.0),
             ]
         ),
         EntityTemplate(
             templates: ["block_reflector.EntityTemplate.ron"],
             components: [
-                Label("reflector"),
+                Label("bouncy"),
                 InitialTransform(Transform(
                     position: Vec2(512.0, 576.0),
-                    rotation: 0.4
+                    rotation: 0.0
                 )),
                 RigidBodyType(Fixed),
+                Bounciness(1.0),
+                Friction(1.0),
                 Density(1.0)
             ]
         )

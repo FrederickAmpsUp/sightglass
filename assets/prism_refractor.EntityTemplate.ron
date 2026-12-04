@@ -1,4 +1,9 @@
-SerGameObjectTemplate(
-    size: (16, 16),
-    sprite_filename: "prism_refractor.ase"
+EntityTemplate(
+    components: [
+        Label("prism refractor EntityTemplate"),
+        Sprite(
+            filename: "prism_refractor.ase"
+        ),
+        CollisionShape(Ball(radius: 8.0)) // might improve
+    ]
 )
