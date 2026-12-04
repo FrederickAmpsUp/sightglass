@@ -3,5 +3,9 @@ pub mod components {
     pub struct SpriteLoading {
         pub filename: String,
     }
-    pub struct Inhabitable;
+    #[derive(Clone)]
+    pub enum Clicked {
+        Inhabit,
+        LoadScene { filename: String },
+    }
 } // mod components

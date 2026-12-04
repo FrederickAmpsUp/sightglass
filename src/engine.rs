@@ -7,20 +7,11 @@ use std::sync::Arc;
 use winit::{event_loop::ActiveEventLoop, keyboard::KeyCode, window::Window};
 
 use crate::{
-    assets::AssetManager, clock::Clock, renderer::Renderer, scene::Scene, transform::Transform,
+    assets::AssetManager, clock::Clock, mouse::MouseState, renderer::Renderer, scene::Scene,
+    transform::Transform, viewport::Viewport,
 };
-use rapier2d::prelude::*;
 
-#[derive(Default)]
-struct MouseState {
-    position: Vec2,
-    lmb_is_pressed: bool,
-    lmb_was_pressed: bool,
-    lmb_was_released: bool,
-    rmb_is_pressed: bool,
-    rmb_was_pressed: bool,
-    rmb_was_released: bool,
-}
+use rapier2d::prelude::*;
 
 pub struct Engine {
     pub renderer: Renderer,
@@ -28,8 +19,11 @@ pub struct Engine {
 
     pub clock: Clock,
     pub scene: Option<Scene>,
+    pub scene_filename: Option<String>,
 
-    mouse_state: MouseState,
+    pub viewport: Viewport,
+
+    pub mouse: MouseState,
 
     pub window: Arc<Window>,
 }
@@ -43,7 +37,12 @@ impl Engine {
             asset_manager,
             clock: Clock::new(),
             scene: None,
-            mouse_state: MouseState::default(),
+            scene_filename: Some("test_scene.Scene.ron".to_string()),
+            viewport: Viewport {
+                center: Vec2::new(512.0, 512.0),
+                width: 256.0,
+            },
+            mouse: MouseState::default(),
             window,
         })
     }
@@ -55,31 +54,46 @@ impl Engine {
         }
     }
 
-    pub fn handle_mouse(&mut self, button: winit::event::MouseButton, is_pressed: bool) {
-        if button == winit::event::MouseButton::Left {
-            if self.mouse_state.lmb_is_pressed ^ is_pressed {
-                self.mouse_state.lmb_is_pressed = !self.mouse_state.lmb_is_pressed;
-                if is_pressed {
-                    self.mouse_state.lmb_was_pressed = true;
-                } else {
-                    self.mouse_state.lmb_was_released = true;
-                }
-            }
+    pub fn handle_mouse_button(&mut self, button: winit::event::MouseButton, is_pressed: bool) {
+        match button {
+            winit::event::MouseButton::Left => self.mouse.lmb.update(is_pressed),
+            winit::event::MouseButton::Right => self.mouse.rmb.update(is_pressed),
+            _ => {}
         }
-        if button == winit::event::MouseButton::Right {
-            if self.mouse_state.rmb_is_pressed ^ is_pressed {
-                self.mouse_state.rmb_is_pressed = !self.mouse_state.rmb_is_pressed;
-                if is_pressed {
-                    self.mouse_state.rmb_was_pressed = true;
-                } else {
-                    self.mouse_state.rmb_was_released = true;
-                }
-            }
-        }
+    }
+
+    pub fn handle_mouse_move(&mut self, position: winit::dpi::PhysicalPosition<f64>) {
+        self.mouse
+            .set_position(Vec2::new(position.x as f32, position.y as f32));
     }
 
     pub fn resize(&mut self, width: u32, height: u32) {
         self.renderer.resize(width, height)
+    }
+
+    fn pixel_to_world(&self, pixel: Vec2) -> Vec2 {
+        let size = self.window.inner_size();
+        let window_size = Vec2::new(size.width as f32, size.height as f32);
+
+        let pixel_uv = pixel / window_size;
+
+        let mut pixel_ndc = pixel_uv * 2.0 - 1.0;
+
+        let aspect_ratio = window_size.y / window_size.x;
+        let viewport_size = Vec2::new(self.viewport.width, self.viewport.width * aspect_ratio);
+
+        pixel_ndc * viewport_size * 0.5 + self.viewport.center
+    }
+
+    fn try_load_scene(&mut self) -> anyhow::Result<()> {
+        if let Some(filename) = &self.scene_filename {
+            if let Some(scene_template) = self.asset_manager.try_load(&filename) {
+                self.load_scene_from_template(&scene_template)?;
+                self.scene_filename = None;
+            }
+        }
+
+        Ok(())
     }
 
     fn spawn_physics_objects(&mut self) -> anyhow::Result<()> {
@@ -152,6 +166,50 @@ impl Engine {
         Ok(())
     }
 
+    fn do_click_action(
+        &mut self,
+        action: &crate::entity::components::Clicked,
+    ) -> anyhow::Result<()> {
+        match action {
+            crate::entity::components::Clicked::Inhabit => todo!(),
+            crate::entity::components::Clicked::LoadScene { filename } => {
+                log::info!("load {}", filename);
+                self.scene_filename = Some(filename.clone());
+            }
+        }
+        Ok(())
+    }
+
+    fn process_click(&mut self) -> anyhow::Result<()> {
+        let Some(scene) = &self.scene else {
+            return Ok(());
+        };
+        let mut actions: Vec<crate::entity::components::Clicked> = Vec::new();
+        let world_pos = self.pixel_to_world(self.mouse.position());
+
+        for (collider_handle, action) in scene
+            .ecs_world
+            .query::<(&ColliderHandle, &crate::entity::components::Clicked)>()
+            .iter()
+        {
+            let Some(collider) = scene.physics_world.colliders.get(collider_handle.clone()) else {
+                anyhow::bail!("no such collider");
+            };
+            if collider
+                .shape()
+                .contains_point(collider.position(), world_pos)
+            {
+                actions.push(action.clone());
+            }
+        }
+
+        for action in actions {
+            self.do_click_action(&action)?;
+        }
+
+        Ok(())
+    }
+
     fn update_physics(&mut self, dt: f32) -> anyhow::Result<()> {
         if let Some(scene) = &mut self.scene {
             scene.physics_world.integration_parameters.dt = dt;
@@ -178,18 +236,25 @@ impl Engine {
         Ok(())
     }
 
+    fn end_frame(&mut self) -> anyhow::Result<()> {
+        self.mouse.end_frame();
+        Ok(())
+    }
+
     pub fn update(&mut self) -> anyhow::Result<()> {
         let (time, dt) = self.clock.tick();
 
+        self.try_load_scene()?;
+
         self.spawn_physics_objects()?;
+        if self.mouse.lmb.was_pressed() {
+            self.process_click()?;
+        }
         self.update_physics(dt)?;
 
         self.renderer.set_time(time);
-        if self.scene.is_none() {
-            if let Some(scene_template) = self.asset_manager.try_load("test_scene.Scene.ron") {
-                self.load_scene_from_template(&scene_template)?;
-            }
-        }
+
+        self.end_frame()?;
 
         Ok(())
     }
@@ -200,10 +265,7 @@ impl Engine {
         self.insert_loaded_sprites()?;
 
         if let Some(scene) = &self.scene {
-            self.renderer.set_viewport(&crate::viewport::Viewport {
-                center: Vec2::new(512.0, 512.0),
-                width: 256.0,
-            });
+            self.renderer.set_viewport(&self.viewport);
             self.renderer.update_entities(&scene.ecs_world)?;
         }
 
@@ -281,8 +343,22 @@ impl Engine {
                     *angular;
             }
 
-            Inhabitable => {
-                ecs_world.insert_one(entity, components::Inhabitable)?;
+            Clicked(action) => {
+                let component = match action {
+                    crate::assets::ser::ClickAction::Inhabit => components::Clicked::Inhabit,
+                    crate::assets::ser::ClickAction::LoadScene { filename } => {
+                        // start scene load
+                        let _: Option<Arc<crate::assets::ser::Scene>> =
+                            self.asset_manager.try_load(filename);
+                        components::Clicked::LoadScene {
+                            filename: filename.clone(),
+                        }
+                    }
+
+                    _ => todo!(),
+                };
+
+                ecs_world.insert_one(entity, component)?;
             }
             InitialTransform(transform) => {
                 ecs_world.insert_one(entity, transform.clone())?;

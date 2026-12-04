@@ -47,9 +47,15 @@ pub mod ser {
         Density(f32),
         Damping { linear: f32, angular: f32 },
 
-        Inhabitable,
+        Clicked(ClickAction),
 
         InitialTransform(Transform),
+    }
+
+    #[derive(Serialize, Deserialize, Clone, Debug)]
+    pub enum ClickAction {
+        Inhabit,
+        LoadScene { filename: String },
     }
 
     #[derive(Serialize, Deserialize, Clone, Debug)]

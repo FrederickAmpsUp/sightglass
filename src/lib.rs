@@ -15,6 +15,7 @@ mod clock;
 mod engine;
 mod entity;
 mod future;
+mod mouse;
 mod renderer;
 mod scene;
 mod sprite_atlas;

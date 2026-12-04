@@ -125,7 +125,11 @@ impl ApplicationHandler<Engine> for App {
                 device_id: _,
                 state,
                 button,
-            } => engine.handle_mouse(button, state.is_pressed()),
+            } => engine.handle_mouse_button(button, state.is_pressed()),
+            WindowEvent::CursorMoved {
+                device_id: _,
+                position,
+            } => engine.handle_mouse_move(position),
             _ => {}
         }
     }
