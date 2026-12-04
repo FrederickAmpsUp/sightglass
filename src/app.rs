@@ -121,6 +121,11 @@ impl ApplicationHandler<Engine> for App {
                     },
                 ..
             } => engine.handle_key(event_loop, code, key_state.is_pressed()),
+            WindowEvent::MouseInput {
+                device_id: _,
+                state,
+                button,
+            } => engine.handle_mouse(button, state.is_pressed()),
             _ => {}
         }
     }

@@ -11,12 +11,25 @@ use crate::{
 };
 use rapier2d::prelude::*;
 
+#[derive(Default)]
+struct MouseState {
+    position: Vec2,
+    lmb_is_pressed: bool,
+    lmb_was_pressed: bool,
+    lmb_was_released: bool,
+    rmb_is_pressed: bool,
+    rmb_was_pressed: bool,
+    rmb_was_released: bool,
+}
+
 pub struct Engine {
     pub renderer: Renderer,
     pub asset_manager: AssetManager,
 
     pub clock: Clock,
     pub scene: Option<Scene>,
+
+    mouse_state: MouseState,
 
     pub window: Arc<Window>,
 }
@@ -30,14 +43,38 @@ impl Engine {
             asset_manager,
             clock: Clock::new(),
             scene: None,
+            mouse_state: MouseState::default(),
             window,
         })
     }
 
-    pub fn handle_key(&self, event_loop: &ActiveEventLoop, code: KeyCode, is_pressed: bool) {
+    pub fn handle_key(&mut self, event_loop: &ActiveEventLoop, code: KeyCode, is_pressed: bool) {
         match (code, is_pressed) {
             (KeyCode::Escape, true) => event_loop.exit(),
             _ => {}
+        }
+    }
+
+    pub fn handle_mouse(&mut self, button: winit::event::MouseButton, is_pressed: bool) {
+        if button == winit::event::MouseButton::Left {
+            if self.mouse_state.lmb_is_pressed ^ is_pressed {
+                self.mouse_state.lmb_is_pressed = !self.mouse_state.lmb_is_pressed;
+                if is_pressed {
+                    self.mouse_state.lmb_was_pressed = true;
+                } else {
+                    self.mouse_state.lmb_was_released = true;
+                }
+            }
+        }
+        if button == winit::event::MouseButton::Right {
+            if self.mouse_state.rmb_is_pressed ^ is_pressed {
+                self.mouse_state.rmb_is_pressed = !self.mouse_state.rmb_is_pressed;
+                if is_pressed {
+                    self.mouse_state.rmb_was_pressed = true;
+                } else {
+                    self.mouse_state.rmb_was_released = true;
+                }
+            }
         }
     }
 
