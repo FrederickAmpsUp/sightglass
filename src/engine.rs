@@ -399,8 +399,6 @@ impl Engine {
             physics_world: PhysicsWorld::new(),
         });
 
-        self.get_scene_mut().unwrap().physics_world.gravity = Vec2 { x: 0.0, y: 10.0 };
-
         for entity_template in &template.entities {
             self.add_entity_from_template(entity_template)?;
         }
