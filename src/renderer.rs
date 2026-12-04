@@ -1500,11 +1500,11 @@ impl Renderer {
 
     pub fn update_entities(&mut self, ecs_world: &hecs::World) -> anyhow::Result<()> {
         let instances: Vec<GBufferInstanceInput> = ecs_world
-            .query::<(&Transform, &SpriteId)>()
+            .query::<(Option<&Transform>, &SpriteId)>()
             .iter()
             .map(|(transform, sprite_id)| GBufferInstanceInput {
-                position: transform.position,
-                rotation: transform.rotation,
+                position: transform.unwrap_or(&Transform::IDENTITY).position,
+                rotation: transform.unwrap_or(&Transform::IDENTITY).rotation,
                 size: glam::UVec2::from(self.sprite_atlas.get_size(sprite_id).unwrap_or((0, 0)))
                     .as_vec2(),
                 texture_offset: self

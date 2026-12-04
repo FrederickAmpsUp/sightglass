@@ -5,7 +5,7 @@
 use serde::{Deserialize, Serialize};
 
 #[repr(C)]
-#[derive(Copy, Clone, Serialize, Deserialize, bytemuck::Pod, bytemuck::Zeroable)]
+#[derive(Copy, Clone, Serialize, Deserialize, bytemuck::Pod, bytemuck::Zeroable, Debug)]
 pub struct Transform {
     pub position: glam::Vec2,
     pub rotation: f32,

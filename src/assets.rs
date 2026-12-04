@@ -9,7 +9,7 @@ use std::{
 };
 
 use anyhow::anyhow;
-use futures::{future::try_join_all, lock::Mutex};
+use futures::lock::Mutex;
 
 pub mod ser {
     use crate::transform::Transform;
@@ -17,24 +17,72 @@ pub mod ser {
     use serde::{Deserialize, Serialize};
     use std::sync::Arc;
 
-    #[derive(Serialize, Deserialize)]
+    #[derive(Serialize, Deserialize, Default)]
+    #[serde(default)]
     pub struct Scene {
         pub entities: Vec<EntityTemplate>,
     }
 
-    #[derive(Serialize, Deserialize)]
+    #[derive(Serialize, Deserialize, Default)]
+    #[serde(default)]
     pub struct EntityTemplate {
-        pub template: Option<String>, // ser file containing another GameObjectTemplate
+        pub templates: Vec<String>, // ser files containing other GameObjectTemplates
         pub components: Vec<Component>,
     }
 
     #[derive(Serialize, Deserialize, Clone, Debug)]
     pub enum Component {
         Label(String),
+
         Sprite { filename: String },
-        RigidBody(RigidBodyType, ColliderBuilder),
+
+        // physics stuff
+        CollisionShape(CollisionShape),
+
+        RigidBodyType(RigidBodyType),
+
+        Friction(f32),
+        Bounciness(f32),
+
+        Density(f32),
+        Damping { linear: f32, angular: f32 },
+
         Inhabitable,
+
         InitialTransform(Transform),
+    }
+
+    #[derive(Serialize, Deserialize, Clone, Debug)]
+    pub enum CollisionShape {
+        Ball { radius: f32 },
+        Cuboid { half_width: f32, half_height: f32 },
+        CapsuleX { half_height: f32, radius: f32 },
+        CapsuleY { half_height: f32, radius: f32 },
+    }
+
+    impl From<CollisionShape> for rapier2d::prelude::SharedShape {
+        fn from(shape: CollisionShape) -> Self {
+            use rapier2d::prelude::SharedShape;
+
+            match shape {
+                CollisionShape::Ball { radius } => SharedShape::ball(radius),
+
+                CollisionShape::Cuboid {
+                    half_width,
+                    half_height,
+                } => SharedShape::cuboid(half_width, half_height),
+
+                CollisionShape::CapsuleX {
+                    half_height,
+                    radius,
+                } => SharedShape::capsule_x(half_height, radius),
+
+                CollisionShape::CapsuleY {
+                    half_height,
+                    radius,
+                } => SharedShape::capsule_y(half_height, radius),
+            }
+        }
     }
 
     impl super::FromAssets for Scene {
@@ -61,19 +109,24 @@ pub mod ser {
             &mut self,
             asset_manager: &super::AssetManagerInner,
         ) -> anyhow::Result<()> {
+            let mut component_idx = 0;
+            for template_filename in &self.templates {
+                // TODO: cycle detection, maybe
+                let ser_template: Arc<Self> = asset_manager.get_or_load(template_filename).await?;
+                self.components.splice(
+                    component_idx..component_idx,
+                    ser_template.components.iter().cloned(),
+                );
+                component_idx += ser_template.components.len();
+            }
+            self.templates.clear();
+
             // cache all sprites
             for component in &self.components {
                 if let Component::Sprite { filename } = component {
                     let _: Arc<aseprite::AsepriteFile> =
                         asset_manager.get_or_load(&filename).await?;
                 }
-            }
-
-            if let Some(template_filename) = &self.template {
-                // TODO: cycle detection, maybe
-                let ser_template: Arc<Self> = asset_manager.get_or_load(template_filename).await?;
-                self.components
-                    .splice(0..0, ser_template.components.iter().cloned());
             }
 
             Ok(())
@@ -90,7 +143,6 @@ pub mod ser {
                 // TODO: detect magic string and load binary
                 let mut ser_self: Self = ron::from_str(str::from_utf8(&bytes)?)?;
                 ser_self.resolve_dependencies(asset_manager).await?;
-                ser_self.template = None;
                 Ok(ser_self)
             })
         }
@@ -126,6 +178,8 @@ impl AssetManagerInner {
         &self,
         filename: &str,
     ) -> anyhow::Result<Arc<T>> {
+        log::info!("load {}", filename);
+
         let type_id = TypeId::of::<T>();
         let key = (type_id, filename.to_string());
 
@@ -148,6 +202,8 @@ impl AssetManagerInner {
 
         let mut cache = self.assets.lock().await;
         cache.insert(key.clone(), gen_asset_arc);
+
+        log::info!("finished {}", filename);
 
         Ok(asset_arc)
     }

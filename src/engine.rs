@@ -55,6 +55,7 @@ impl Engine {
                 .collect();
 
             for entity in entities {
+                log::info!("spawning phyics object");
                 let (body, collider) = scene
                     .ecs_world
                     .remove::<(RigidBodyBuilder, ColliderBuilder)>(entity)?;
@@ -66,7 +67,7 @@ impl Engine {
 
                 scene
                     .ecs_world
-                    .insert_one(entity, initial_transform.clone());
+                    .insert_one(entity, initial_transform.clone())?;
 
                 let body = body
                     .translation(initial_transform.position)
@@ -75,7 +76,7 @@ impl Engine {
                 let (body_handle, collider_handle) = scene.physics_world.insert(body, collider);
                 scene
                     .ecs_world
-                    .insert(entity, (body_handle, collider_handle));
+                    .insert(entity, (body_handle, collider_handle))?;
             }
         }
 
@@ -127,6 +128,7 @@ impl Engine {
                 let Some(body) = scene.physics_world.bodies.get(*body_handle) else {
                     anyhow::bail!("failed to retrieve rigidbody");
                 };
+
                 let transform = Transform {
                     position: Vec2::new(body.translation().x, body.translation().y),
                     rotation: body.rotation().angle(),
@@ -148,7 +150,7 @@ impl Engine {
         self.renderer.set_time(time);
         if self.scene.is_none() {
             if let Some(scene_template) = self.asset_manager.try_load("test_scene.Scene.ron") {
-                self.load_scene_from_template(&scene_template);
+                self.load_scene_from_template(&scene_template)?;
             }
         }
 
@@ -161,16 +163,31 @@ impl Engine {
         self.insert_loaded_sprites()?;
 
         if let Some(scene) = &self.scene {
-            //self.renderer.set_viewport(&scene.viewport);
-            //self.renderer.update_gameobjects(&scene.game_objects)?;
+            self.renderer.set_viewport(&crate::viewport::Viewport {
+                center: Vec2::new(512.0, 512.0),
+                width: 256.0,
+            });
+            self.renderer.update_entities(&scene.ecs_world)?;
         }
 
         self.renderer.render()?;
         Ok(())
     }
 
+    fn ensure_component<T: Default + Send + Sync + 'static>(
+        world: &mut hecs::World,
+        entity: hecs::Entity,
+    ) -> Result<hecs::RefMut<'_, T>, hecs::ComponentError> {
+        if world.get::<&mut T>(entity).is_err() {
+            world.insert_one(entity, T::default())?;
+        }
+
+        world.get::<&mut T>(entity)
+    }
+
     pub fn add_component_from_template(
         &mut self,
+        entity: hecs::Entity,
         component: &crate::assets::ser::Component,
     ) -> anyhow::Result<()> {
         use crate::assets::ser::Component::*;
@@ -178,9 +195,8 @@ impl Engine {
         use crate::entity::components;
 
         let Some(Scene {
-            ecs_world: _,
+            ecs_world,
             physics_world: _,
-            entity_builder: builder,
         }) = &mut self.scene
         else {
             anyhow::bail!("a scene is required to build a component");
@@ -188,26 +204,51 @@ impl Engine {
 
         match component {
             Label(str) => {
-                builder.add(components::Label(str.clone()));
+                ecs_world.insert_one(entity, components::Label(str.clone()))?;
             }
             Sprite { filename } => {
                 // start loading the file
                 self.asset_manager
                     .try_load::<aseprite::AsepriteFile>(filename);
-                builder.add(components::SpriteLoading {
-                    filename: filename.clone(),
-                });
+                ecs_world.insert_one(
+                    entity,
+                    components::SpriteLoading {
+                        filename: filename.clone(),
+                    },
+                )?;
             }
-            RigidBody(body_type, collider) => {
-                let body = RigidBodyBuilder::new(*body_type);
-                builder.add(body);
-                builder.add(collider.clone());
+
+            CollisionShape(shape) => {
+                Self::ensure_component::<ColliderBuilder>(ecs_world, entity)?.shape =
+                    SharedShape::from(shape.clone());
             }
+            RigidBodyType(body_type) => {
+                Self::ensure_component::<RigidBodyBuilder>(ecs_world, entity)?.body_type =
+                    body_type.clone();
+            }
+            Friction(friction) => {
+                Self::ensure_component::<ColliderBuilder>(ecs_world, entity)?.friction = *friction;
+            }
+            Bounciness(bounciness) => {
+                Self::ensure_component::<ColliderBuilder>(ecs_world, entity)?.restitution =
+                    *bounciness;
+            }
+            Density(density) => {
+                Self::ensure_component::<ColliderBuilder>(ecs_world, entity)?.mass_properties =
+                    ColliderMassProps::Density(*density);
+            }
+            Damping { linear, angular } => {
+                Self::ensure_component::<RigidBodyBuilder>(ecs_world, entity)?.linear_damping =
+                    *linear;
+                Self::ensure_component::<RigidBodyBuilder>(ecs_world, entity)?.angular_damping =
+                    *angular;
+            }
+
             Inhabitable => {
-                builder.add(components::Inhabitable);
+                ecs_world.insert_one(entity, components::Inhabitable)?;
             }
             InitialTransform(transform) => {
-                builder.add(transform.clone());
+                ecs_world.insert_one(entity, transform.clone())?;
             }
 
             _ => todo!(),
@@ -223,19 +264,17 @@ impl Engine {
         if self.scene.is_none() {
             anyhow::bail!("a scene is required to add an entity");
         }
-        if let Some(_) = template.template {
+        if template.templates.len() > 0 {
             anyhow::bail!("template was not resolved at load time");
         }
 
-        // just make sure it's clear
-        self.get_scene_mut().unwrap().entity_builder.clear();
+        let entity = self.get_scene_mut().unwrap().ecs_world.spawn(());
 
         for component in &template.components {
-            self.add_component_from_template(component)?;
+            self.add_component_from_template(entity, component)?;
         }
 
-        let scene = self.get_scene_mut().unwrap();
-        Ok(scene.ecs_world.spawn(scene.entity_builder.build()))
+        Ok(entity)
     }
 
     pub fn load_scene_from_template(
@@ -245,11 +284,12 @@ impl Engine {
         self.scene = Some(Scene {
             ecs_world: hecs::World::new(),
             physics_world: PhysicsWorld::new(),
-            entity_builder: hecs::EntityBuilder::new(),
         });
 
+        self.get_scene_mut().unwrap().physics_world.gravity = Vec2 { x: 0.0, y: 10.0 };
+
         for entity_template in &template.entities {
-            let _ = self.add_entity_from_template(entity_template);
+            self.add_entity_from_template(entity_template)?;
         }
 
         Ok(())

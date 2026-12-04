@@ -7,6 +7,4 @@ use rapier2d::prelude::*;
 pub struct Scene {
     pub ecs_world: hecs::World,
     pub physics_world: PhysicsWorld,
-
-    pub entity_builder: hecs::EntityBuilder,
 }

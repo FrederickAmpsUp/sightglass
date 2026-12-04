@@ -1,0 +1,9 @@
+EntityTemplate(
+    components: [
+        Label("block reflector EntityTemplate"),
+        Sprite(
+            filename: "block_reflector.ase"
+        ),
+        CollisionShape(Cuboid(half_width: 8.0, half_height: 8.0))
+    ]
+)

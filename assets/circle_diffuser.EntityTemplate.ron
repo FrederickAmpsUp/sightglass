@@ -1,0 +1,9 @@
+EntityTemplate(
+    components: [
+        Label("circle diffuser EntityTemplate"),
+        Sprite(
+            filename: "circle_diffuser.ase"
+        ),
+        CollisionShape(Ball(radius: 8.0)),
+    ]
+)

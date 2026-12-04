@@ -1,0 +1,28 @@
+Scene(
+    entities: [
+        EntityTemplate(
+            templates: ["circle_diffuser.EntityTemplate.ron"],
+            components: [
+                Label("diffuser"),
+                InitialTransform(Transform(
+                    position: Vec2(512.0, 512.0),
+                    rotation: 0.0
+                )),
+                RigidBodyType(Dynamic),
+                Density(1.0)
+            ]
+        ),
+        EntityTemplate(
+            templates: ["block_reflector.EntityTemplate.ron"],
+            components: [
+                Label("reflector"),
+                InitialTransform(Transform(
+                    position: Vec2(512.0, 576.0),
+                    rotation: 0.4
+                )),
+                RigidBodyType(Fixed),
+                Density(1.0)
+            ]
+        )
+    ]
+)
