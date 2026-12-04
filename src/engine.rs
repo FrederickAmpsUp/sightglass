@@ -398,6 +398,7 @@ impl Engine {
             ecs_world: hecs::World::new(),
             physics_world: PhysicsWorld::new(),
         });
+        self.get_scene_mut().unwrap().physics_world.gravity = Vec2::ZERO;
 
         for entity_template in &template.entities {
             self.add_entity_from_template(entity_template)?;
