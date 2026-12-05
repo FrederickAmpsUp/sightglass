@@ -47,15 +47,26 @@ pub mod ser {
         Density(f32),
         Damping { linear: f32, angular: f32 },
 
-        Clicked(ClickAction),
+        Trigger { on: Trigger, act: Action },
 
         InitialTransform(Transform),
     }
 
     #[derive(Serialize, Deserialize, Clone, Debug)]
-    pub enum ClickAction {
-        Inhabit,
+    pub enum Trigger {
+        Clicked
+    }
+
+    #[derive(Serialize, Deserialize, Clone, Debug)]
+    pub enum Action {
+        Inhabit(EntityHandle),
         LoadScene { filename: String },
+    }
+
+    #[derive(Serialize, Deserialize, Clone, Debug)]
+    pub enum EntityHandle {
+        ThisEntity,
+        Label(String),
     }
 
     #[derive(Serialize, Deserialize, Clone, Debug)]

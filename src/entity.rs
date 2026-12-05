@@ -3,9 +3,6 @@ pub mod components {
     pub struct SpriteLoading {
         pub filename: String,
     }
-    #[derive(Clone)]
-    pub enum Clicked {
-        Inhabit,
-        LoadScene { filename: String },
-    }
+    #[derive(Default)]
+    pub struct ClickActions(pub Vec<crate::engine::Action>);
 } // mod components

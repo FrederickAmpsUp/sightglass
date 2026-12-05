@@ -7,19 +7,35 @@ use std::sync::Arc;
 use winit::{event_loop::ActiveEventLoop, keyboard::KeyCode, window::Window};
 
 use crate::{
-    assets::AssetManager, clock::Clock, mouse::MouseState, renderer::Renderer, scene::Scene,
-    transform::Transform, viewport::Viewport,
+    assets::AssetManager, clock::Clock, mouse::MouseState, player::Player, renderer::Renderer, scene::Scene, transform::Transform, viewport::Viewport,
 };
 
 use rapier2d::prelude::*;
+
+#[derive(Clone)]
+pub enum EntityHandle {
+    Raw(hecs::Entity),
+    Label(String)
+}
+
+#[derive(Clone)]
+pub enum Action {
+    Inhabit(EntityHandle),
+    LoadScene { filename: String },
+}
 
 pub struct Engine {
     pub renderer: Renderer,
     pub asset_manager: AssetManager,
 
     pub clock: Clock,
+
     pub scene: Option<Scene>,
     pub scene_filename: Option<String>,
+
+    pub actions_this_frame: Vec<Action>,
+
+    pub player: Player,
 
     pub viewport: Viewport,
 
@@ -38,9 +54,11 @@ impl Engine {
             clock: Clock::new(),
             scene: None,
             scene_filename: Some("test_scene.Scene.ron".to_string()),
+            actions_this_frame: Vec::new(),
+            player: Player { inhabited_body: None },
             viewport: Viewport {
                 center: Vec2::new(512.0, 512.0),
-                width: 256.0,
+                width: 256.0, // update from player
             },
             mouse: MouseState::default(),
             window,
@@ -77,12 +95,29 @@ impl Engine {
 
         let pixel_uv = pixel / window_size;
 
-        let mut pixel_ndc = pixel_uv * 2.0 - 1.0;
+        let pixel_ndc = pixel_uv * 2.0 - 1.0;
 
         let aspect_ratio = window_size.y / window_size.x;
         let viewport_size = Vec2::new(self.viewport.width, self.viewport.width * aspect_ratio);
 
         pixel_ndc * viewport_size * 0.5 + self.viewport.center
+    }
+
+    fn resolve_handle(&self, handle: &EntityHandle) -> Option<hecs::Entity> {
+        let Some(scene) = &self.scene else { return None; };
+
+        match handle {
+            EntityHandle::Raw(entity) => Some(entity.clone()),
+            EntityHandle::Label(target_label) => {
+                for (entity, (entity_label,)) in scene.ecs_world.query::<(hecs::Entity, (&crate::entity::components::Label,))>().iter() {
+                    if entity_label.0 == target_label.as_str() {
+                        return Some(entity);
+                    }
+                }
+
+                None
+            }
+        }
     }
 
     fn try_load_scene(&mut self) -> anyhow::Result<()> {
@@ -166,17 +201,38 @@ impl Engine {
         Ok(())
     }
 
-    fn do_click_action(
+    fn do_action(
         &mut self,
-        action: &crate::entity::components::Clicked,
+        action: &Action,
     ) -> anyhow::Result<()> {
+
+        let Some(scene) = &self.scene else {
+            return Ok(());
+        };
+
         match action {
-            crate::entity::components::Clicked::Inhabit => todo!(),
-            crate::entity::components::Clicked::LoadScene { filename } => {
-                log::info!("load {}", filename);
+            Action::Inhabit(entity_handle) => {
+                let Some(entity) = self.resolve_handle(entity_handle) else { return Ok(()); };
+                if let Ok(body) = scene.ecs_world.get::<&RigidBodyHandle>(entity) {
+                    self.player.inhabited_body = Some(*body);
+                } else {
+                    log::warn!("entity with Inhabit has no RigidBody");
+                }
+            },
+            Action::LoadScene { filename } => {
                 self.scene_filename = Some(filename.clone());
             }
         }
+        Ok(())
+    }
+
+    fn do_actions(
+        &mut self
+    ) -> anyhow::Result<()> {
+        for action in std::mem::take(&mut self.actions_this_frame) {
+            self.do_action(&action)?;
+        }
+
         Ok(())
     }
 
@@ -184,12 +240,11 @@ impl Engine {
         let Some(scene) = &self.scene else {
             return Ok(());
         };
-        let mut actions: Vec<crate::entity::components::Clicked> = Vec::new();
         let world_pos = self.pixel_to_world(self.mouse.position());
 
-        for (collider_handle, action) in scene
+        for (collider_handle, click_actions) in scene
             .ecs_world
-            .query::<(&ColliderHandle, &crate::entity::components::Clicked)>()
+            .query::<(&ColliderHandle, &crate::entity::components::ClickActions)>()
             .iter()
         {
             let Some(collider) = scene.physics_world.colliders.get(collider_handle.clone()) else {
@@ -199,12 +254,8 @@ impl Engine {
                 .shape()
                 .contains_point(collider.position(), world_pos)
             {
-                actions.push(action.clone());
+                self.actions_this_frame.append(&mut click_actions.0.clone());
             }
-        }
-
-        for action in actions {
-            self.do_click_action(&action)?;
         }
 
         Ok(())
@@ -236,6 +287,14 @@ impl Engine {
         Ok(())
     }
 
+    fn update_viewport(&mut self) -> anyhow::Result<()> {
+        if let Some(scene) = &self.scene && let Some(body) = &self.player.inhabited_body {
+            self.viewport.center = scene.physics_world.bodies.get(body.clone()).ok_or(anyhow::anyhow!("cannot find rigidbody"))?.translation();
+        }
+
+        Ok(())
+    }
+
     fn end_frame(&mut self) -> anyhow::Result<()> {
         self.mouse.end_frame();
         Ok(())
@@ -245,15 +304,16 @@ impl Engine {
         let (time, dt) = self.clock.tick();
 
         self.try_load_scene()?;
-
         self.spawn_physics_objects()?;
+
         if self.mouse.lmb.was_pressed() {
             self.process_click()?;
         }
+
         self.update_physics(dt)?;
-
+        self.do_actions()?;
+        self.update_viewport()?;
         self.renderer.set_time(time);
-
         self.end_frame()?;
 
         Ok(())
@@ -290,7 +350,7 @@ impl Engine {
         component: &crate::assets::ser::Component,
     ) -> anyhow::Result<()> {
         use crate::assets::ser::Component::*;
-
+        use crate::assets::ser;
         use crate::entity::components;
 
         let Some(Scene {
@@ -301,6 +361,15 @@ impl Engine {
             anyhow::bail!("a scene is required to build a component");
         };
 
+        let make_handle = |ser_handle: &ser::EntityHandle| {
+            match ser_handle {
+                ser::EntityHandle::ThisEntity =>
+                    EntityHandle::Raw(entity),
+                ser::EntityHandle::Label(label) =>
+                    EntityHandle::Label(label.clone()),
+            }
+
+        };
         match component {
             Label(str) => {
                 ecs_world.insert_one(entity, components::Label(str.clone()))?;
@@ -343,14 +412,16 @@ impl Engine {
                     *angular;
             }
 
-            Clicked(action) => {
-                let component = match action {
-                    crate::assets::ser::ClickAction::Inhabit => components::Clicked::Inhabit,
-                    crate::assets::ser::ClickAction::LoadScene { filename } => {
+            Trigger { on, act } => {
+                let action = match act {
+                    ser::Action::Inhabit(handle) => {
+                        Action::Inhabit(make_handle(handle))
+                    },
+                    ser::Action::LoadScene { filename } => {
                         // start scene load
                         let _: Option<Arc<crate::assets::ser::Scene>> =
                             self.asset_manager.try_load(filename);
-                        components::Clicked::LoadScene {
+                        Action::LoadScene {
                             filename: filename.clone(),
                         }
                     }
@@ -358,7 +429,11 @@ impl Engine {
                     _ => todo!(),
                 };
 
-                ecs_world.insert_one(entity, component)?;
+                match on {
+                    ser::Trigger::Clicked => {
+                        Self::ensure_component::<components::ClickActions>(ecs_world, entity)?.0.push(action);
+                    }
+                }
             }
             InitialTransform(transform) => {
                 ecs_world.insert_one(entity, transform.clone())?;
@@ -398,6 +473,13 @@ impl Engine {
             ecs_world: hecs::World::new(),
             physics_world: PhysicsWorld::new(),
         });
+
+        self.player = Player { inhabited_body: None };
+        self.viewport = Viewport {
+            center: Vec2::new(512.0, 512.0),
+            width: 256.0, // might store default viewport in scene
+        };
+
         self.get_scene_mut().unwrap().physics_world.gravity = Vec2::ZERO;
 
         for entity_template in &template.entities {

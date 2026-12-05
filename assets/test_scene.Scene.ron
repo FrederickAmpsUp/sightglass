@@ -12,6 +12,7 @@ Scene(
                 Bounciness(1.0),
                 Friction(1.0),
                 Density(1.0),
+                Trigger(on: Clicked, act: Inhabit(ThisEntity))
             ]
         ),
         EntityTemplate(
@@ -26,7 +27,7 @@ Scene(
                 Bounciness(1.0),
                 Friction(1.0),
                 Density(1.0),
-                Clicked(LoadScene(filename: "test_scene.Scene.ron"))
+                Trigger(on: Clicked, act: LoadScene(filename: "test_scene.Scene.ron")),
             ]
         )
     ]

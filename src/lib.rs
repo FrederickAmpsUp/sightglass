@@ -16,6 +16,7 @@ mod engine;
 mod entity;
 mod future;
 mod mouse;
+mod player;
 mod renderer;
 mod scene;
 mod sprite_atlas;
