@@ -8,6 +8,8 @@
       hooks = {
         nixpkgs-fmt.enable = true;
         rustfmt.enable = true;
+        rustfmt.entry = "${pkgs.rustfmt}/bin/rustfmt --edition 2024";
+
       };
     };
   };
