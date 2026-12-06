@@ -5,7 +5,7 @@ Scene(
             components: [
                 Label("object"),
                 InitialTransform(Transform(
-                    position: Vec2(517.0, 448.0),
+                    position: Vec2(512.0, 500.0),
                     rotation: 1.0
                 )),
                 RigidBodyType(Dynamic),
@@ -21,7 +21,7 @@ Scene(
                 Label("bouncy"),
                 InitialTransform(Transform(
                     position: Vec2(512.0, 576.0),
-                    rotation: 0.0
+                    rotation: 0.7853
                 )),
                 RigidBodyType(Fixed),
                 Bounciness(1.0),

@@ -95,7 +95,8 @@ impl Engine {
 
         let pixel_uv = pixel / window_size;
 
-        let pixel_ndc = pixel_uv * 2.0 - 1.0;
+        let mut pixel_ndc = pixel_uv * 2.0 - 1.0;
+        pixel_ndc.y *= -1.0;
 
         let aspect_ratio = window_size.y / window_size.x;
         let viewport_size = Vec2::new(self.viewport.width, self.viewport.width * aspect_ratio);

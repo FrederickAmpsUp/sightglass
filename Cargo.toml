@@ -1,6 +1,6 @@
 [package]
 authors = ["Frederick Ziola <frederick.ziola@gmail.com>"]
-edition = "2021"
+edition = "2024"
 # If you change the name here, you must also do it in flake.nix (and run `cargo generate-lockfile` afterwards)
 name = "sightglass"
 description = "a puzzle/horror game based around manipulating light transport"
