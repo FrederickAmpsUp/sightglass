@@ -7,6 +7,7 @@ fn march(
     out_norm: ptr<function, vec2<f32>>,
     out_albd: ptr<function, vec3<f32>>,
     out_gbuffer_sample: ptr<function, GBufferSample>,
+    out_next_pos: ptr<function, vec2<f32>>,
 ) -> bool {
     let dir = normalize(direction);
     let initial = *origin;
@@ -59,6 +60,8 @@ fn march(
         }
 
         if (sample.gb_type != initial_type) {
+            let t = min(t_max.x, t_max.y);
+            *out_next_pos = initial + dir * t;
             return true;
         }
     }

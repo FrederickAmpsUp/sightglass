@@ -77,15 +77,16 @@ fn cs_main(@builtin(global_invocation_id) gid: vec3<u32>) {
     var norm: vec2<f32>;
     var albd: vec3<f32>;
     var gbuffer_sample: GBufferSample;
+    var next_pos: vec2<f32>;
 
     // as many ray steps as we can afford (early terminated on ray miss)
     while (local_vertex_count < 2*MAX_SEGMENTS_PER_THREAD) {
         push_vertex(ray_pos, color);
-        if (!march(&ray_pos, rd, mat_type, &norm, &albd, &gbuffer_sample)) { 
+        if (!march(&ray_pos, rd, mat_type, &norm, &albd, &gbuffer_sample, &next_pos)) { 
             push_vertex(ray_pos, color);
             break;
         }
-        push_vertex(ray_pos, color);
+        push_vertex(next_pos, color);
         
         color *= vec4<f32>(albd, 1.0);
 
