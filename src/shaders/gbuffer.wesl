@@ -39,13 +39,52 @@ struct SpriteSample {
 }
 
 fn sample_sprite(vo: VertexOutput) -> SpriteSample {
-    let pxl: vec2<u32> = vec2<u32>((vo.uv * vo.size)) + vo.texture_offset;
+    let tpos = vec2<f32>((vo.uv * vo.size)) + vec2<f32>(vo.texture_offset);
+    let pxl = vec2<i32>(tpos);
+    let fr = fract(tpos);
+
+    let e = vec2<i32>(0, 1);
+
+    let offsets = array<vec2<i32>, 4>(
+        e.xx, e.yx, e.xy, e.yy
+    );
+
+    let weights = array<f32, 4>(
+        (1.0 - fr.x) * (1.0 - fr.y),
+        fr.x * (1.0 - fr.y),
+        (1.0 - fr.x) * fr.y,
+        fr.x * fr.y,
+    );
+
+    var any_type = 0u;
+    var any_albd = vec4<f32>(0.0);
+    var any_norm = vec4<f32>(0.0);
+    var total_dist = 0.0;
+    var total_weight = 0.0;
+
+    for (var i = 0; i < 4; i++) {
+        if (any(vec2<i32>(vo.uv * vo.size) + offsets[i] > vec2<i32>(vo.size))) {
+            continue;
+        }
+        let this_type = textureLoad(sprite_type, pxl + offsets[i], 0).r;
+        let this_norm = textureLoad(sprite_norm, pxl + offsets[i], 0);
+        if (any_type == 0u && this_type > 0u) {
+            any_type = this_type;
+            any_albd = textureLoad(sprite_albd, pxl + offsets[i], 0);
+            any_norm = this_norm;
+        }
+        total_dist += this_norm.b * weights[i];
+        total_weight += weights[i];
+    }
+    total_dist /= total_weight;
 
     var out: SpriteSample;
 
-    out.s_type = textureLoad(sprite_type, pxl, 0).r;
-    out.s_albd = textureLoad(sprite_albd, pxl, 0).rgba;
-    out.s_norm = textureLoad(sprite_norm, pxl, 0).rgba;
+    let is_filled = (total_dist > 0.51) || (total_dist < 0.01);
+
+    out.s_type = any_type * u32(is_filled);
+    out.s_albd = any_albd * f32(is_filled);
+    out.s_norm = any_norm * f32(is_filled);
 
     return out;
 }
@@ -82,8 +121,7 @@ fn fs_main(in: VertexOutput) -> FragmentOutput {
     out.gb_type = sprite.s_type;
     out.gb_albd = sprite.s_albd;
     // rotate the normals
-    out.gb_norm = vec4<f32>(normalize(rotate2d(-in.rotation) * (sprite.s_norm.xy * 2.0 - 1.0)) * 0.5 + 0.5, 0.0, 0.0);
-    out.gb_norm *= f32(sprite.s_type != 0); // zero the normals where the sprite does not exist
+    out.gb_norm = vec4<f32>(normalize(rotate2d(-in.rotation) * (sprite.s_norm.xy * 2.0 - 1.0)) * 0.5 + 0.5, sprite.s_norm.z, 0.0);
 
     return out;
 }

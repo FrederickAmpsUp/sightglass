@@ -66,7 +66,7 @@ fn fs_main(in: VertexOutput) -> FragmentOutput {
     }
     light_map_sample /= light_map_sample_weight;
 
-    var col: vec3<f32>;
+    var col = vec3<f32>(0.0);
     col = light_map_sample.rgb;
 
     if (gbuffer_sample.gb_type > 0u) {
