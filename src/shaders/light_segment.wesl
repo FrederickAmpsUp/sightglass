@@ -103,7 +103,6 @@ fn cs_main(@builtin(global_invocation_id) gid: vec3<u32>) {
             let refracted = refract(rd, norm, ior / new_ior);
             if (dot(refracted, refracted) < 0.5) { // total internal reflection
                 rd = reflect(rd, norm);
-                //ray_pos += rd; // move out of the refractor
             } else { // border transition
                 rd = refracted;
                 mat_type = new_mat_type;

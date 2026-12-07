@@ -23,11 +23,19 @@ pub mod ser {
         pub entities: Vec<EntityTemplate>,
     }
 
-    #[derive(Serialize, Deserialize, Default)]
-    #[serde(default)]
-    pub struct EntityTemplate {
-        pub templates: Vec<String>, // ser files containing other GameObjectTemplates
-        pub components: Vec<Component>,
+    #[derive(Serialize, Deserialize)]
+    pub enum EntityTemplate {
+        EntityTemplate {
+            #[serde(default)]
+            templates: Vec<String>, // ser files containing other GameObjectTemplates
+            #[serde(default)]
+            components: Vec<Component>,
+        },
+        EntityArrayTemplate {
+            entity: Box<EntityTemplate>,
+            count: u32,
+            offset: Transform,
+        }
     }
 
     #[derive(Serialize, Deserialize, Clone, Debug)]
@@ -122,31 +130,46 @@ pub mod ser {
     }
 
     impl EntityTemplate {
-        async fn resolve_dependencies(
-            &mut self,
-            asset_manager: &super::AssetManagerInner,
-        ) -> anyhow::Result<()> {
-            let mut component_idx = 0;
-            for template_filename in &self.templates {
-                // TODO: cycle detection, maybe
-                let ser_template: Arc<Self> = asset_manager.get_or_load(template_filename).await?;
-                self.components.splice(
-                    component_idx..component_idx,
-                    ser_template.components.iter().cloned(),
-                );
-                component_idx += ser_template.components.len();
-            }
-            self.templates.clear();
+        fn resolve_dependencies<'a>(
+            &'a mut self,
+            asset_manager: &'a super::AssetManagerInner,
+        ) -> super::AssetFuture<'a, ()> {
+            Box::pin(async {
+                match self {
+                    EntityTemplate::EntityTemplate {
+                        templates,
+                        components,
+                    } => {
+                        let mut component_idx = 0;
+                        for template_filename in &mut *templates {
+                            // TODO: cycle detection, maybe
+                            let ser_template: Arc<Self> = asset_manager.get_or_load(template_filename).await?;
+                            let EntityTemplate::EntityTemplate { templates: _, components: ser_components } = ser_template.as_ref() else {
+                                anyhow::bail!("imported template must be EntityTemplate");
+                            };
+                            components.splice(
+                                component_idx..component_idx,
+                                ser_components.iter().cloned(),
+                            );
+                            component_idx += ser_components.len();
+                        }
+                        templates.clear();
 
-            // cache all sprites
-            for component in &self.components {
-                if let Component::Sprite { filename } = component {
-                    let _: Arc<aseprite::AsepriteFile> =
-                        asset_manager.get_or_load(&filename).await?;
+                        // cache all sprites
+                        for component in &mut *components {
+                            if let Component::Sprite { filename } = component {
+                                let _: Arc<aseprite::AsepriteFile> =
+                                    asset_manager.get_or_load(&filename).await?;
+                            }
+                        }
+
+                        Ok(())
+                    },
+                    EntityTemplate::EntityArrayTemplate { entity, count: _, offset: _ } => {
+                        entity.resolve_dependencies(asset_manager).await
+                    },
                 }
-            }
-
-            Ok(())
+            })
         }
     }
 

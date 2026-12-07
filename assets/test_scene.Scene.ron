@@ -5,8 +5,8 @@ Scene(
             components: [
                 Label("object"),
                 InitialTransform(Transform(
-                    position: Vec2(512.0, 500.0),
-                    rotation: 1.0
+                    position: Vec2(512.0, 494.0),
+                    rotation: 0.0
                 )),
                 RigidBodyType(Dynamic),
                 Bounciness(1.0),
@@ -29,6 +29,22 @@ Scene(
                 Density(1.0),
                 Trigger(on: Clicked, act: LoadScene(filename: "test_scene.Scene.ron")),
             ]
-        )
+        ),
+        EntityArrayTemplate(
+            entity: EntityArrayTemplate(
+                entity: EntityTemplate(
+                    templates: ["circle_diffuser.EntityTemplate.ron"],
+                    components: [
+                        InitialTransform(Transform(
+                            position: Vec2(512.0, 512.0)
+                        ))
+                    ],
+                ),
+                count: 2,
+                offset: Transform(position: Vec2(0.0, 16.0)),
+            ),
+            count: 8,
+            offset: Transform(position: Vec2(16.0, 0.0))
+        ),
     ]
 )

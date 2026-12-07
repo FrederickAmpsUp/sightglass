@@ -50,7 +50,7 @@ fn march(
 
         *origin = initial + dir * t;
 
-        let sample = sample_gbuffer(*origin);
+        let sample = sample_gbuffer(*origin+dir*0.5);
         *out_gbuffer_sample = sample;
             // record the last normal found along the ray
         if (sample.gb_type > 0u) {

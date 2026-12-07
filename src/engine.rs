@@ -449,21 +449,47 @@ impl Engine {
     pub fn add_entity_from_template(
         &mut self,
         template: &crate::assets::ser::EntityTemplate,
-    ) -> anyhow::Result<hecs::Entity> {
+    ) -> anyhow::Result<Vec<hecs::Entity>> {
         if self.scene.is_none() {
             anyhow::bail!("a scene is required to add an entity");
         }
-        if template.templates.len() > 0 {
-            anyhow::bail!("template was not resolved at load time");
+
+        use crate::assets::ser::EntityTemplate;
+
+        match template {
+            EntityTemplate::EntityTemplate { templates, components } => {
+                if templates.len() > 0 {
+                    anyhow::bail!("template was not resolved at load time");
+                }
+
+                let entity = self.get_scene_mut().unwrap().ecs_world.spawn(());
+
+                for component in &*components {
+                    self.add_component_from_template(entity, component)?;
+                }
+
+                Ok(vec![entity])
+            }
+            EntityTemplate::EntityArrayTemplate { entity: array_template, count, offset } => {
+                let mut out_entities = Vec::new();
+                if *count == 0 {
+                    return Ok(out_entities);
+                }
+                for i in 0..*count {
+                    let entities = self.add_entity_from_template(array_template)?;
+                    for entity in entities {
+                        let mut transform = Self::ensure_component::<Transform>(&mut self.get_scene_mut().unwrap().ecs_world, entity)?;
+                        for _ in 0..i {
+                            transform.apply(offset);
+                        }
+                        out_entities.push(entity);
+                    }
+                }
+
+                Ok(out_entities)
+            }
         }
 
-        let entity = self.get_scene_mut().unwrap().ecs_world.spawn(());
-
-        for component in &template.components {
-            self.add_component_from_template(entity, component)?;
-        }
-
-        Ok(entity)
     }
 
     pub fn load_scene_from_template(

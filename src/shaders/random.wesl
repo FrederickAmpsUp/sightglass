@@ -23,6 +23,6 @@ fn random_in_unit_circle(seed: ptr<function, u32>) -> vec2f {
             return r;
         }
     }
-    return normalize(r);
+    return r;
 }
 
