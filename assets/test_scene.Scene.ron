@@ -31,20 +31,16 @@ Scene(
             ]
         ),
         EntityArrayTemplate(
-            entity: EntityArrayTemplate(
-                entity: EntityTemplate(
-                    templates: ["circle_diffuser.EntityTemplate.ron"],
-                    components: [
-                        InitialTransform(Transform(
-                            position: Vec2(512.0, 512.0)
-                        ))
-                    ],
-                ),
-                count: 2,
-                offset: Transform(position: Vec2(0.0, 16.0)),
+            entity: EntityTemplate(
+                templates: ["block_wall.EntityTemplate.ron"],
+                components: [
+                    InitialTransform(Transform(
+                        position: Vec2(448.0, 448.0)
+                    ))
+                ],
             ),
-            count: 8,
-            offset: Transform(position: Vec2(16.0, 0.0))
+            count: 16,
+            offset: Transform(position: Vec2(0.0, 16.0))
         ),
     ]
 )
