@@ -62,6 +62,7 @@ pub mod ser {
 
     #[derive(Serialize, Deserialize, Clone, Debug)]
     pub enum Trigger {
+        SceneLoad,
         Clicked
     }
 

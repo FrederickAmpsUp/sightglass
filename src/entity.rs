@@ -3,6 +3,9 @@ pub mod components {
     pub struct SpriteLoading {
         pub filename: String,
     }
+    pub type Actions = Vec<crate::engine::Action>;
     #[derive(Default)]
-    pub struct ClickActions(pub Vec<crate::engine::Action>);
+    pub struct ClickActions(pub Actions);
+    #[derive(Default)]
+    pub struct SceneLoadActions(pub Actions);
 } // mod components

@@ -167,6 +167,8 @@ An SDF provides additional distance information around sprite boundaries. This a
 
 SDFs are especially useful for objects that move or rotate freely, where ordinary pixel boundaries can become visually apparent.
 
+Sprites containing SDFs must contain 2 pixels of padding around the bounding box of the object.
+
 SDF generation can be automated using the following Aseprite script:
 
 [Generate SDF — Aseprite Script](https://gist.github.com/ruccho/589615b38cc8abbb9648a8b4f7e56a7c)

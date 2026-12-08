@@ -433,7 +433,10 @@ impl Engine {
                 match on {
                     ser::Trigger::Clicked => {
                         Self::ensure_component::<components::ClickActions>(ecs_world, entity)?.0.push(action);
-                    }
+                    },
+                    ser::Trigger::SceneLoad => {
+                        Self::ensure_component::<components::SceneLoadActions>(ecs_world, entity)?.0.push(action);
+                    },
                 }
             }
             InitialTransform(transform) => {
@@ -512,6 +515,12 @@ impl Engine {
         for entity_template in &template.entities {
             self.add_entity_from_template(entity_template)?;
         }
+
+        let mut all_actions = Vec::new();
+        for actions in self.get_scene().unwrap().ecs_world.query::<&crate::entity::components::SceneLoadActions>().iter() {
+            all_actions.append(&mut actions.0.clone());
+        }
+        self.actions_this_frame.append(&mut all_actions);
 
         Ok(())
     }

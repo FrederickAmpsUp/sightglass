@@ -59,32 +59,38 @@ fn sample_sprite(vo: VertexOutput) -> SpriteSample {
     var any_type = 0u;
     var any_albd = vec4<f32>(0.0);
     var any_norm = vec4<f32>(0.0);
+
     var total_dist = 0.0;
     var total_weight = 0.0;
 
     for (var i = 0; i < 4; i++) {
-        if (any(vec2<i32>(vo.uv * vo.size) + offsets[i] > vec2<i32>(vo.size))) {
+        if (any(vec2<i32>(vo.uv * vo.size) + offsets[i] >= vec2<i32>(vo.size))) {
             continue;
         }
         let this_type = textureLoad(sprite_type, pxl + offsets[i], 0).r;
         let this_norm = textureLoad(sprite_norm, pxl + offsets[i], 0);
+        let this_dist = this_norm.b;
         if (any_type == 0u && this_type > 0u) {
             any_type = this_type;
             any_albd = textureLoad(sprite_albd, pxl + offsets[i], 0);
             any_norm = this_norm;
         }
-        total_dist += this_norm.b * weights[i];
+        // if no sdf defined just use the first sample
+        if (this_dist < 0.01) { break; }
+        total_dist += this_dist * weights[i];
         total_weight += weights[i];
     }
-    total_dist /= total_weight;
+    if (total_weight > 0.0) {
+        total_dist /= total_weight;
+    }
 
     var out: SpriteSample;
 
     let is_filled = (total_dist > 0.51) || (total_dist < 0.01);
 
     out.s_type = any_type * u32(is_filled);
-    out.s_albd = any_albd * f32(is_filled);
-    out.s_norm = any_norm * f32(is_filled);
+    out.s_albd = any_albd;
+    out.s_norm = any_norm;
 
     return out;
 }
