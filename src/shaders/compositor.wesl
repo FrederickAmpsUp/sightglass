@@ -73,6 +73,8 @@ fn fs_main(in: VertexOutput) -> FragmentOutput {
         col *= gbuffer_sample.gb_albd.rgb * 0.75;
     }
 
+    //col = gbuffer_sample.gb_albd.rgb;
+
     col = max(col, vec3<f32>(0.0)); // remove negatives
 
     col = col / (col + 0.5); // Reinhard tone mapping

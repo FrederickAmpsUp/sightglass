@@ -124,6 +124,10 @@ fn fs_main(in: VertexOutput) -> FragmentOutput {
 
     let sprite = sample_sprite(in);
 
+    if (sprite.s_type == 0) {
+        discard;
+    }
+
     out.gb_type = sprite.s_type;
     out.gb_albd = sprite.s_albd;
     // rotate the normals

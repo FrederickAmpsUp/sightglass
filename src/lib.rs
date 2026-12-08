@@ -15,6 +15,7 @@ mod clock;
 mod engine;
 mod entity;
 mod future;
+mod keyboard;
 mod mouse;
 mod player;
 mod renderer;

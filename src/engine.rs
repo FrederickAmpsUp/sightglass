@@ -7,7 +7,7 @@ use std::sync::Arc;
 use winit::{event_loop::ActiveEventLoop, keyboard::KeyCode, window::Window};
 
 use crate::{
-    assets::AssetManager, clock::Clock, mouse::MouseState, player::Player, renderer::Renderer, scene::Scene, transform::Transform, viewport::Viewport,
+    assets::AssetManager, clock::Clock, keyboard::KeyboardState, mouse::MouseState, player::Player, renderer::Renderer, scene::Scene, transform::Transform, viewport::Viewport,
 };
 
 use rapier2d::prelude::*;
@@ -37,14 +37,19 @@ pub struct Engine {
 
     pub player: Player,
 
+    pub physics_accumulator: f32,
+
     pub viewport: Viewport,
 
     pub mouse: MouseState,
+    pub keyboard: KeyboardState,
 
     pub window: Arc<Window>,
 }
 
 impl Engine {
+    const PHYSICS_DT: f32 = 1.0 / 120.0;
+
     pub async fn new(window: Arc<Window>) -> anyhow::Result<Self> {
         let asset_manager = AssetManager::new();
 
@@ -56,20 +61,19 @@ impl Engine {
             scene_filename: Some("test_scene.Scene.ron".to_string()),
             actions_this_frame: Vec::new(),
             player: Player { inhabited_body: None },
+            physics_accumulator: 0.0,
             viewport: Viewport {
                 center: Vec2::new(512.0, 512.0),
                 width: 256.0, // update from player
             },
             mouse: MouseState::default(),
+            keyboard: KeyboardState::new(),
             window,
         })
     }
 
-    pub fn handle_key(&mut self, event_loop: &ActiveEventLoop, code: KeyCode, is_pressed: bool) {
-        match (code, is_pressed) {
-            (KeyCode::Escape, true) => event_loop.exit(),
-            _ => {}
-        }
+    pub fn handle_key(&mut self, code: KeyCode, is_pressed: bool) {
+        self.keyboard.update(code, is_pressed);
     }
 
     pub fn handle_mouse_button(&mut self, button: winit::event::MouseButton, is_pressed: bool) {
@@ -262,10 +266,45 @@ impl Engine {
         Ok(())
     }
 
+    fn clear_forces(&mut self) -> anyhow::Result<()> {
+        if let Some(scene) = &mut self.scene {
+            for body_handle in scene.ecs_world.query::<&RigidBodyHandle>().iter() {
+                scene.physics_world.bodies.get_mut(*body_handle).ok_or(anyhow::anyhow!("no such body"))?.reset_forces(false);
+            }
+        }
+
+        Ok(())
+    }
+
+    fn process_movement(&mut self) -> anyhow::Result<()> {
+        if let Some(scene) = &mut self.scene {
+            let x_input = (self.keyboard.is_pressed(KeyCode::KeyD) as i32 - self.keyboard.is_pressed(KeyCode::KeyA) as i32) as f32;
+            let y_input = (self.keyboard.is_pressed(KeyCode::KeyW) as i32 - self.keyboard.is_pressed(KeyCode::KeyS) as i32) as f32;
+            self.player.do_move(&mut scene.physics_world, Vec2::new(x_input, y_input))?;
+        }
+
+        Ok(())
+    }
+
     fn update_physics(&mut self, dt: f32) -> anyhow::Result<()> {
         if let Some(scene) = &mut self.scene {
-            scene.physics_world.integration_parameters.dt = dt;
-            scene.physics_world.step();
+            
+            self.physics_accumulator += dt;
+
+            scene.physics_world.integration_parameters.dt = Self::PHYSICS_DT;
+            let mut i = 0;
+            while self.physics_accumulator >= Self::PHYSICS_DT && i < 8 {
+                scene.physics_world.step();
+                self.physics_accumulator -= Self::PHYSICS_DT;
+                i += 1;
+            }
+
+            self.physics_accumulator %= Self::PHYSICS_DT;
+
+            log::debug!(
+            "frame_dt={dt:.4}, accumulator={:.4}, physics_steps={i}",
+                self.physics_accumulator,
+            );
 
             let mut cb = hecs::CommandBuffer::new();
             for (entity, (body_handle, _)) in scene
@@ -298,6 +337,7 @@ impl Engine {
 
     fn end_frame(&mut self) -> anyhow::Result<()> {
         self.mouse.end_frame();
+        self.keyboard.end_frame();
         Ok(())
     }
 
@@ -311,11 +351,21 @@ impl Engine {
             self.process_click()?;
         }
 
+        self.clear_forces()?;
+
+        self.process_movement()?;
+
         self.update_physics(dt)?;
         self.do_actions()?;
         self.update_viewport()?;
         self.renderer.set_time(time);
         self.end_frame()?;
+        
+        log::debug!(
+            "dt: {:.4} ({:.1} FPS)",
+            dt,
+            1.0 / dt
+        );
 
         Ok(())
     }

@@ -120,7 +120,7 @@ impl ApplicationHandler<Engine> for App {
                         ..
                     },
                 ..
-            } => engine.handle_key(event_loop, code, key_state.is_pressed()),
+            } => engine.handle_key(code, key_state.is_pressed()),
             WindowEvent::MouseInput {
                 device_id: _,
                 state,

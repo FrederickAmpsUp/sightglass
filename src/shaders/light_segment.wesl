@@ -64,8 +64,8 @@ fn cs_main(@builtin(global_invocation_id) gid: vec3<u32>) {
     //var rd = vec2<f32>(-1.0, 0.0);
     //var ray_pos = vec2<f32>(512.0, 512.0+2.0*random1(&seed));
 
-    let color_mag = 64.0 / total_invocations;
-    var color = vec4<f32>(color_mag, color_mag, color_mag, 1.0);
+    let intensity = 64.0 / total_invocations;
+    var color = vec4<f32>(vec3<f32>(intensity), 1.0);
 
     let channel = (index + u32(random1(&seed) * 512.0)) % 3;
     var col_channel = vec3<f32>(f32(channel == 0), f32(channel == 1), f32(channel == 2));

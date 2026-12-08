@@ -10,7 +10,7 @@ Scene(
                 )),
                 RigidBodyType(Dynamic),
                 Bounciness(1.0),
-                Friction(1.0),
+                Friction(0.0),
                 Density(1.0),
                 Trigger(on: Clicked, act: Inhabit(ThisEntity))
             ]
@@ -25,7 +25,7 @@ Scene(
                 )),
                 RigidBodyType(Fixed),
                 Bounciness(1.0),
-                Friction(1.0),
+                Friction(0.0),
                 Density(1.0),
                 Trigger(on: Clicked, act: LoadScene(filename: "test_scene.Scene.ron")),
             ]
@@ -36,7 +36,9 @@ Scene(
                 components: [
                     InitialTransform(Transform(
                         position: Vec2(448.0, 448.0)
-                    ))
+                    )),
+                    RigidBodyType(Dynamic),
+                    Trigger(on: Clicked, act: Inhabit(ThisEntity))
                 ],
             ),
             count: 16,
