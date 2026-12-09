@@ -1,3 +1,7 @@
+// SPDX-FileCopyrightText: 2026 Frederick Ziola
+//
+// SPDX-License-Identifier: GPL-3.0-only
+
 pub mod components {
     pub struct Label(pub String);
     pub struct SpriteLoading {

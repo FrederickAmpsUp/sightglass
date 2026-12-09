@@ -14,5 +14,5 @@ precedence = "aggregate"
 ignore = ["**/target/**", "**/*.lock", "**/assets/**"]
 
 [[tool.comply.comment-styles]]
-extensions = ["wgsl"]
+extensions = ["wgsl", "wesl"]
 open = "//"

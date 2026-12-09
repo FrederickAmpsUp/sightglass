@@ -1,3 +1,7 @@
+// SPDX-FileCopyrightText: 2026 Frederick Ziola
+//
+// SPDX-License-Identifier: GPL-3.0-only
+
 @group(0) @binding(0) var mip0: texture_2d<f32>;
 @group(0) @binding(1) var mip1: texture_storage_2d<rgba16float, write>;
 @group(0) @binding(2) var mip2: texture_storage_2d<rgba16float, write>;

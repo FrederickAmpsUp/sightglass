@@ -1,3 +1,7 @@
+// SPDX-FileCopyrightText: 2026 Frederick Ziola
+//
+// SPDX-License-Identifier: GPL-3.0-only
+
 const MATERIAL_NONE = 0u;
 const MATERIAL_REFLECTOR = 1u;
 const MATERIAL_RESERVED  = 2u;

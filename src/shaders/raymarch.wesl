@@ -1,3 +1,7 @@
+// SPDX-FileCopyrightText: 2026 Frederick Ziola
+//
+// SPDX-License-Identifier: GPL-3.0-only
+
 import package::gbuffer_sample::{sample_gbuffer, GBufferSample};
 
 fn march(

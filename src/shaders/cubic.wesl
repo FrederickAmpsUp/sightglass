@@ -1,3 +1,7 @@
+// SPDX-FileCopyrightText: 2026 Frederick Ziola
+//
+// SPDX-License-Identifier: GPL-3.0-only
+
 // https://gist.github.com/DGriffin91/2c4ae2a5dc2393e9fc202cbc75d4695a
 fn cubic(v: f32) -> vec4<f32> {
     let n = vec4(1.0, 2.0, 3.0, 4.0) - v;
