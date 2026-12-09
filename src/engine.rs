@@ -50,6 +50,8 @@ pub struct Engine {
 impl Engine {
     const PHYSICS_DT: f32 = 1.0 / 120.0;
 
+    const MU_K: f32 = 100.0;
+
     pub async fn new(window: Arc<Window>) -> anyhow::Result<Self> {
         let asset_manager = AssetManager::new();
 
@@ -268,8 +270,9 @@ impl Engine {
 
     fn clear_forces(&mut self) -> anyhow::Result<()> {
         if let Some(scene) = &mut self.scene {
-            for body_handle in scene.ecs_world.query::<&RigidBodyHandle>().iter() {
-                scene.physics_world.bodies.get_mut(*body_handle).ok_or(anyhow::anyhow!("no such body"))?.reset_forces(false);
+            for (_, body) in scene.physics_world.bodies.iter_mut() {
+                body.reset_forces(false);
+                body.reset_torques(false);
             }
         }
 
@@ -286,9 +289,80 @@ impl Engine {
         Ok(())
     }
 
-    fn update_physics(&mut self, dt: f32) -> anyhow::Result<()> {
-        if let Some(scene) = &mut self.scene {
+    fn r_eff(shape: SharedShape) -> anyhow::Result<f32> {
+        Ok(match shape.as_typed_shape() {
+            TypedShape::Ball(Ball { radius }) => radius * (2.0 / 3.0),
+            TypedShape::Cuboid(Cuboid { half_extents: e }) => {
+                (4.0*e.x*e.x+4.0*e.y*e.y).sqrt() * (1.0 / 3.0)
+            }
+            TypedShape::Capsule(Capsule { radius, segment }) => {
+                (segment.length() * 0.5 + radius) * (2.0 / 3.0)
+            }
             
+            _ => anyhow::bail!("unknown shape"),
+        })
+    }
+
+        // apply static-kinetic friction
+    fn apply_friction(&mut self) -> anyhow::Result<()> {
+        if let Some(scene) = &mut self.scene {
+            for (_, body) in scene.physics_world.bodies.iter_mut() {
+                if !body.is_dynamic() {
+                    continue;
+                }
+
+                let velocity = body.linvel();
+                let speed = velocity.length();
+
+                if speed > 1e-5 {
+                    let force = -velocity.normalize()
+                        * Self::MU_K * body.mass();
+                    
+                    body.add_force(force, true);
+                }
+
+                let angular_velocity = body.angvel();
+                let angular_speed = angular_velocity.abs();
+
+                let com = body.local_center_of_mass();
+
+                let mut weighted_radius = 0.0;
+                let mut total_mass = 0.0;
+
+                for handle in body.colliders() {
+                    let collider = scene.physics_world.colliders.get(*handle)
+                        .ok_or(anyhow::anyhow!("no such collider"))?;
+                    let mass = collider.mass();
+                    let offset = collider.position_wrt_parent()
+                        .ok_or(anyhow::anyhow!("could not get collider position"))?
+                        .translation - com;
+
+                    let shape_radius = Self::r_eff(collider.shared_shape().clone())?;
+
+                    let radius = shape_radius + offset.length();
+
+                    weighted_radius += mass * radius;
+                    total_mass += mass;
+                }
+
+                let r_eff = weighted_radius / total_mass;
+
+                if angular_speed > 1e-5 {
+                    let torque = -angular_velocity.signum()
+                        * Self::MU_K * r_eff * body.mass();
+                    
+                    body.add_torque(torque, true);
+                }
+            }
+        }
+
+        Ok(())
+    }
+
+    fn update_physics(&mut self, dt: f32) -> anyhow::Result<()> {
+        self.apply_friction()?;
+
+        if let Some(scene) = &mut self.scene {
             self.physics_accumulator += dt;
 
             scene.physics_world.integration_parameters.dt = Self::PHYSICS_DT;
