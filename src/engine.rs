@@ -283,7 +283,10 @@ impl Engine {
         if let Some(scene) = &mut self.scene {
             let x_input = (self.keyboard.is_pressed(KeyCode::KeyD) as i32 - self.keyboard.is_pressed(KeyCode::KeyA) as i32) as f32;
             let y_input = (self.keyboard.is_pressed(KeyCode::KeyW) as i32 - self.keyboard.is_pressed(KeyCode::KeyS) as i32) as f32;
-            self.player.do_move(&mut scene.physics_world, Vec2::new(x_input, y_input))?;
+
+            let r_input = (self.keyboard.is_pressed(KeyCode::KeyE) as i32 - self.keyboard.is_pressed(KeyCode::KeyQ) as i32) as f32;
+
+            self.player.do_move(&mut scene.physics_world, Vec2::new(x_input, y_input), r_input)?;
         }
 
         Ok(())
@@ -349,7 +352,7 @@ impl Engine {
 
                 if angular_speed > 1e-5 {
                     let torque = -angular_velocity.signum()
-                        * Self::MU_K * r_eff * body.mass();
+                        * Self::MU_K * r_eff * body.mass() * 0.5;
                     
                     body.add_torque(torque, true);
                 }
