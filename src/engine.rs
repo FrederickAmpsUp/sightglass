@@ -164,7 +164,9 @@ impl Engine {
 
                 let body = body
                     .translation(initial_transform.position)
-                    .rotation(initial_transform.rotation);
+                    .rotation(initial_transform.rotation)
+                    .linear_damping(1.0)
+                    .angular_damping(1.0);
 
                 let (body_handle, collider_handle) = scene.physics_world.insert(body, collider);
                 scene
@@ -306,7 +308,7 @@ impl Engine {
         })
     }
 
-        // apply static-kinetic friction
+        // apply kinetic friction
     fn apply_friction(&mut self) -> anyhow::Result<()> {
         if let Some(scene) = &mut self.scene {
             for (_, body) in scene.physics_world.bodies.iter_mut() {
@@ -317,7 +319,7 @@ impl Engine {
                 let velocity = body.linvel();
                 let speed = velocity.length();
 
-                if speed > 1e-5 {
+                if speed > 1e-2 {
                     let force = -velocity.normalize()
                         * Self::MU_K * body.mass();
                     
@@ -350,7 +352,7 @@ impl Engine {
 
                 let r_eff = weighted_radius / total_mass;
 
-                if angular_speed > 1e-5 {
+                if angular_speed > 1e-2 {
                     let torque = -angular_velocity.signum()
                         * Self::MU_K * r_eff * body.mass() * 0.5;
                     
@@ -566,6 +568,29 @@ impl Engine {
                     },
                 }
             }
+
+            Light(kind, color) => {
+                let color = Vec3::from(color);
+                match kind {
+                    ser::LightKind::Area { width } => {
+                        ecs_world.insert_one(entity,
+                            components::AreaLight { width: *width, color })?;
+                    }
+                    ser::LightKind::Spot { half_angle } => {
+                        ecs_world.insert_one(entity,
+                            components::SpotLight { half_angle: *half_angle, color })?;
+                    }
+                    ser::LightKind::Point => {
+                        ecs_world.insert_one(entity,
+                            components::SpotLight { half_angle: 180.0, color })?;
+                    },
+                    ser::LightKind::Laser => {
+                        ecs_world.insert_one(entity,
+                            components::AreaLight{ width: 1.0, color })?;
+                    },
+                };
+            }
+
             InitialTransform(transform) => {
                 ecs_world.insert_one(entity, transform.clone())?;
             }

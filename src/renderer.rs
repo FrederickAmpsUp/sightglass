@@ -40,6 +40,29 @@ struct LightSegmentVertex {
     pub color_ba: glam::Vec2,
 }
 
+#[repr(C)]
+#[derive(Copy, Clone, Default, Pod, Zeroable)]
+struct LightInfo {
+    pub kind: u16, // 0 = area light 1 = spot light
+    pub size: u16, // width in px    half angle (unorm 0-pi)
+    pub rotation: f32,
+    pub position: glam::Vec2,
+    pub color: glam::Vec4,
+}
+
+#[repr(C)]
+#[derive(Copy, Clone, Default, Pod, Zeroable)]
+struct LightWorkgroupArgs {
+    pub light_id: u32,
+}
+
+#[repr(C)]
+#[derive(Copy, Clone, Pod, Zeroable)]
+struct LightsBuffer {
+    pub lights: [LightInfo; Renderer::MAX_LIGHTS],
+    pub wg_args: [LightWorkgroupArgs; Renderer::LIGHT_WORKGROUPS as usize],
+}
+
 pub struct Renderer {
     surface: wgpu::Surface<'static>,
     surface_config: wgpu::SurfaceConfiguration,
@@ -70,6 +93,8 @@ pub struct Renderer {
     gbuffer_norm_view: wgpu::TextureView,
 
     gbuffer_bind_group: wgpu::BindGroup,
+
+    lights_buffer: wgpu::Buffer,
 
     light_segment_vertices: wgpu::Buffer,
     light_segment_indirect_args: wgpu::Buffer,
@@ -103,6 +128,8 @@ pub struct Renderer {
     light_accum_pipeline: wgpu::RenderPipeline,
     light_accum_mip_pipeline: wgpu::ComputePipeline,
     compositor_pipeline: wgpu::RenderPipeline,
+
+    random_seed: u32
 }
 
 impl Renderer {
@@ -116,6 +143,8 @@ impl Renderer {
     const GBUFFER_TYPE_FORMAT: wgpu::TextureFormat = wgpu::TextureFormat::R8Uint;
     const GBUFFER_ALBD_FORMAT: wgpu::TextureFormat = wgpu::TextureFormat::Rgba8Unorm;
     const GBUFFER_NORM_FORMAT: wgpu::TextureFormat = wgpu::TextureFormat::Rgba8Unorm;
+
+    const MAX_LIGHTS: usize = 32;
 
     const LIGHT_WORKGROUPS: u64 = 3 * 12;
     const LIGHT_WORKGROUP_SIZE: u64 = 64;
@@ -568,6 +597,13 @@ impl Renderer {
             mapped_at_creation: false,
         });
 
+        let lights_buffer = device.create_buffer(&wgpu::BufferDescriptor {
+            label: Some("light buffer"),
+            size: size_of::<LightsBuffer>() as u64,
+            usage: wgpu::BufferUsages::STORAGE | wgpu::BufferUsages::COPY_DST,
+            mapped_at_creation: false,
+        });
+
         let light_segment_bind_group_layout =
             device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
                 label: Some("light segment bind group layout"),
@@ -579,9 +615,8 @@ impl Renderer {
                             // indirect args
                             ty: wgpu::BufferBindingType::Storage { read_only: false },
                             has_dynamic_offset: false,
-                            min_binding_size: std::num::NonZero::new(size_of::<
-                                wgpu::util::DrawIndirectArgs,
-                            >()
+                            min_binding_size: std::num::NonZero::new(
+                                size_of::<wgpu::util::DrawIndirectArgs>()
                                 as u64),
                         },
                         count: None,
@@ -594,6 +629,18 @@ impl Renderer {
                             ty: wgpu::BufferBindingType::Storage { read_only: false },
                             has_dynamic_offset: false,
                             min_binding_size: std::num::NonZero::new(light_segment_vertices_size),
+                        },
+                        count: None,
+                    },
+                    wgpu::BindGroupLayoutEntry {
+                        binding: 2,
+                        visibility: wgpu::ShaderStages::COMPUTE,
+                        ty: wgpu::BindingType::Buffer {
+                            ty: wgpu::BufferBindingType::Storage { read_only: true },
+                            has_dynamic_offset: false,
+                            min_binding_size: std::num::NonZero::new(
+                                size_of::<LightsBuffer>()
+                                as u64),
                         },
                         count: None,
                     },
@@ -622,6 +669,17 @@ impl Renderer {
                         buffer: &light_segment_vertices,
                         offset: 0,
                         size: std::num::NonZero::new(light_segment_vertices_size),
+                    }),
+                },
+                wgpu::BindGroupEntry {
+                    // lights
+                    binding: 2,
+                    resource: wgpu::BindingResource::Buffer(wgpu::BufferBinding {
+                        buffer: &lights_buffer,
+                        offset: 0,
+                        size: std::num::NonZero::new(
+                            size_of::<LightsBuffer>() as u64
+                        ),
                     }),
                 },
             ],
@@ -1118,6 +1176,7 @@ impl Renderer {
 
             light_segment_vertices,
             light_segment_indirect_args,
+            lights_buffer,
             light_segment_bind_group,
 
             light_map_msaa,
@@ -1146,6 +1205,8 @@ impl Renderer {
             light_accum_pipeline,
             light_accum_mip_pipeline,
             compositor_pipeline,
+
+            random_seed: 67
         })
     }
 
@@ -1498,7 +1559,7 @@ impl Renderer {
         Ok(())
     }
 
-    pub fn update_entities(&mut self, ecs_world: &hecs::World) -> anyhow::Result<()> {
+    fn update_sprites(&mut self, ecs_world: &hecs::World) -> anyhow::Result<()> {
         let instances: Vec<GBufferInstanceInput> = ecs_world
             .query::<(Option<&Transform>, &SpriteId)>()
             .iter()
@@ -1518,5 +1579,113 @@ impl Renderer {
         self.write_gbuffer_instances(0, &instances)?;
 
         Ok(())
+    }
+
+    fn allocate_light_workgroups(weights: &[f32], total_weight: f32, rand: f32) -> Vec<usize> {
+        let mut cumulative_norm_weight = 0.0;
+        let mut previous = 0;
+
+        let mut allocations = Vec::with_capacity(weights.len());
+        
+        for &weight in weights {
+            cumulative_norm_weight += weight / total_weight;
+
+            let boundary = (
+                cumulative_norm_weight * Self::LIGHT_WORKGROUPS as f32 + rand
+            ).floor() as usize;
+
+            allocations.push(boundary - previous);
+            previous = boundary;
+        }
+
+        allocations
+    }
+
+    fn update_lights(&mut self, ecs_world: &hecs::World) -> anyhow::Result<()> {
+        use crate::entity::components::{AreaLight, SpotLight};
+        let mut light_buf = LightsBuffer::zeroed();
+
+        let mut light_weights = [0.0; Self::MAX_LIGHTS];
+        let mut total_weight = 0.0;
+
+        let mut i: usize = 0;
+        for (transform, area_light) in ecs_world.query::<(Option<&Transform>, &AreaLight)>().iter() {
+            let transform = transform.unwrap_or(&Transform::IDENTITY);
+            light_buf.lights[i] = LightInfo {
+                kind: 0,
+                size: area_light.width as u16,
+                position: transform.position,
+                rotation: transform.rotation,
+                color: glam::Vec4::from((area_light.color, 0.0))
+            };
+            let weight = area_light.width;
+            light_weights[i] = weight;
+            total_weight += weight;
+
+            i += 1;
+
+            if i >= Self::MAX_LIGHTS {
+                break;
+            }
+        }
+        for (transform, spot_light) in ecs_world.query::<(Option<&Transform>, &SpotLight)>().iter() {
+            let transform = transform.unwrap_or(&Transform::IDENTITY);
+            light_buf.lights[i] = LightInfo {
+                kind: 1,
+                size: (spot_light.half_angle * (65536.0 / 180.0)) as u16,
+                position: transform.position,
+                rotation: transform.rotation,
+                color: glam::Vec4::from((spot_light.color, 0.0))
+            };
+            let weight = 2.0 * spot_light.half_angle;
+            light_weights[i] = weight;
+            total_weight += weight;
+
+            i += 1;
+
+            if i >= Self::MAX_LIGHTS {
+                break;
+            }
+        }
+
+        let wg_allocations = Self::allocate_light_workgroups(&light_weights[..i], total_weight, self.random_f32());
+
+        let mut wg_id = 0;
+        let mut light_id = 0;
+        for num_workgroups in wg_allocations {
+            if num_workgroups > 0 {
+                light_buf.lights[light_id as usize].color.w = 1.0 / (num_workgroups * Self::LIGHT_WORKGROUP_SIZE as usize) as f32;
+            }
+
+            for wg_args in &mut light_buf.wg_args[wg_id..wg_id+num_workgroups as usize] {
+                wg_args.light_id = light_id;
+            }
+            wg_id += num_workgroups;
+            light_id += 1;
+        }
+
+        self.queue.write_buffer_with(
+            &self.lights_buffer,
+            0,
+            std::num::NonZero::new(size_of::<LightsBuffer>() as u64)
+                .ok_or(anyhow::anyhow!("light buffer must not be zero size"))?,
+        ).ok_or(anyhow::anyhow!("failed to write buffer"))?.copy_from_slice(bytemuck::bytes_of(&light_buf));
+        Ok(())
+    }
+
+    pub fn update_entities(&mut self, ecs_world: &hecs::World) -> anyhow::Result<()> {
+        self.update_sprites(ecs_world)?;
+        self.update_lights(ecs_world)?;
+        Ok(())
+    }
+
+    fn random_f32(&mut self) -> f32 {
+        self.random_seed ^= self.random_seed >> 16;
+        self.random_seed  = self.random_seed.wrapping_mul(0x7feb352d);
+        self.random_seed ^= self.random_seed >> 15;
+        self.random_seed  = self.random_seed.wrapping_mul(0x846ca68b);
+        self.random_seed ^= self.random_seed >> 16;
+
+        (self.random_seed >> 8) as f32 * (1.0 / 16_777_216.0)
     }
 }

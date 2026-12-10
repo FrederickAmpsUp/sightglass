@@ -24,10 +24,28 @@ struct SegmentVertex {
     color_ba: vec2<f32>,
 }
 
+struct Light {
+    kind_size: u32,
+    rotation: f32,
+    position: vec2<f32>,
+    color: vec4<f32>
+}
+
+struct WorkgroupArgs {
+    light_id: u32,
+}
+
+struct LightBuffer {
+    lights: array<Light, 32>,
+    wg_args: array<WorkgroupArgs>
+}
+
 @group(2) @binding(0)
 var<storage, read_write> indirect_args: DrawIndirectArgs;
 @group(2) @binding(1)
 var<storage, read_write> vertices: array<SegmentVertex>;
+@group(2) @binding(2)
+var<storage, read> light_buffer: LightBuffer;
 
 const MAX_SEGMENTS_PER_THREAD = 10u;
 
@@ -43,8 +61,18 @@ fn push_vertex(position: vec2<f32>, color: vec4<f32>) {
     }
 }
 
+fn unpack_u16x2(packed: u32) -> vec2<u32> {
+    return vec2<u32>(
+        packed & 0xFFFFu,
+        (packed >> 16u) & 0xFFFFu
+    );
+}
+
 @compute @workgroup_size(64)
-fn cs_main(@builtin(global_invocation_id) gid: vec3<u32>) {
+fn cs_main(
+    @builtin(workgroup_id) wid: vec3<u32>,
+    @builtin(global_invocation_id) gid: vec3<u32>
+) {
     let index = gid.x;
 
     let u_total_invocations = uniforms.light_segment_workgroups * 64;
@@ -52,20 +80,41 @@ fn cs_main(@builtin(global_invocation_id) gid: vec3<u32>) {
 
     var seed = index + u32(uniforms.time * 512.0) * u_total_invocations;
 
-    let theta = 6.28318 * f32(index) / total_invocations
-        + (random1(&seed) * 2.0 - 1.0) * (3.14159 / total_invocations);
+    let light = light_buffer.lights[light_buffer.wg_args[wid.x].light_id];
+    let light_kind_size = unpack_u16x2(light.kind_size);
+    let light_kind = light_kind_size.x;
+    let light_size = light_kind_size.y;
 
-    var rd = normalize(vec2<f32>(0.05 * (random1(&seed) * 2.0 - 1.0), 1.0));
-    //var rd = vec2<f32>(cos(theta), sin(theta));
+    var ray_pos: vec2<f32>;
+    var rd: vec2<f32>;
 
-    var ray_pos = vec2<f32>(512.0, 400.0/* + sin(uniforms.time) * 16.0*/);
-    ray_pos += random_in_unit_circle(&seed) * 2.0;
+    if (light_kind == 0) {
+        // area light
+        let width = f32(light_size);
 
-    //var rd = vec2<f32>(-1.0, 0.0);
-    //var ray_pos = vec2<f32>(512.0, 512.0+2.0*random1(&seed));
+        let right = vec2<f32>(cos(light.rotation), sin(light.rotation));
 
-    let intensity = 64.0 / total_invocations;
-    var color = vec4<f32>(vec3<f32>(intensity), 1.0);
+        let x = random1(&seed) - 0.5;
+
+        ray_pos = light.position + width * right * x;
+        rd = vec2<f32>(-right.y, right.x);
+    } else if (light_kind == 1) {
+        // spot light
+        let x = random1(&seed) - 0.5;
+
+        let theta_width = f32(light_size) * (6.28318 / 65536.0);
+        let theta_base = light.rotation;
+
+        let theta = theta_base + x * theta_width;
+
+        ray_pos = light.position;
+        rd = vec2<f32>(-sin(theta), cos(theta));
+    } else {
+        return;
+    }
+
+    let intensity = light.color.a;
+    var color = vec4<f32>(light.color.rgb * intensity, 1.0);
 
     let channel = (index + u32(random1(&seed) * 512.0)) % 3;
     var col_channel = vec3<f32>(f32(channel == 0), f32(channel == 1), f32(channel == 2));

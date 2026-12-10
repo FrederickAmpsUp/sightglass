@@ -12,4 +12,13 @@ pub mod components {
     pub struct ClickActions(pub Actions);
     #[derive(Default)]
     pub struct SceneLoadActions(pub Actions);
+
+    pub struct AreaLight {
+        pub width: f32,
+        pub color: glam::Vec3
+    }
+    pub struct SpotLight {
+        pub half_angle: f32,
+        pub color: glam::Vec3
+    }
 } // mod components

@@ -57,7 +57,22 @@ pub mod ser {
 
         Trigger { on: Trigger, act: Action },
 
+        Light(LightKind, Color),
+
         InitialTransform(Transform),
+    }
+
+    #[derive(Serialize, Deserialize, Clone, Debug)]
+    pub enum LightKind {
+        Area { width: f32 },
+        Spot { half_angle: f32 },
+        Point,
+        Laser
+    }
+
+    #[derive(Serialize, Deserialize, Clone, Debug)]
+    pub struct Color {
+        r: f32, g: f32, b: f32
     }
 
     #[derive(Serialize, Deserialize, Clone, Debug)]
@@ -107,6 +122,14 @@ pub mod ser {
                     half_height,
                     radius,
                 } => SharedShape::capsule_y(half_height, radius),
+            }
+        }
+    }
+
+    impl From<&Color> for Vec3 {
+        fn from(color: &Color) -> Self {
+            Self {
+                x: color.r, y: color.g, z: color.b
             }
         }
     }

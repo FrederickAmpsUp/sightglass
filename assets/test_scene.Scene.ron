@@ -1,7 +1,7 @@
 Scene(
     entities: [
         EntityTemplate(
-            templates: ["convex_refractor.EntityTemplate.ron"],
+            templates: ["prism_refractor.EntityTemplate.ron"],
             components: [
                 Label("object"),
                 InitialTransform(Transform(
@@ -38,11 +38,37 @@ Scene(
                         position: Vec2(448.0, 448.0)
                     )),
                     RigidBodyType(Dynamic),
+                    Density(2.0),
                     Trigger(on: Clicked, act: Inhabit(ThisEntity))
                 ],
             ),
             count: 16,
             offset: Transform(position: Vec2(0.0, 16.0))
         ),
+        EntityTemplate(
+            components: [
+                InitialTransform(Transform(
+                    position: Vec2(512.0, 412.0)
+                )),
+                Light(Area(width: 16), Color(r: 10.0, g: 10.0, b: 10.0)),
+                RigidBodyType(Dynamic),
+                Density(32.0),
+                CollisionShape(Cuboid(half_width: 8.0, half_height: 0.5)),
+                Trigger(on: Clicked, act: Inhabit(ThisEntity))
+            ],
+        ),
+        EntityTemplate(
+            components: [
+                InitialTransform(Transform(
+                    position: Vec2(576.0, 512.0),
+                    rotation: 1.57
+                )),
+                Light(Laser, Color(r: 10.0, g: 10.0, b: 10.0)),
+                RigidBodyType(Dynamic),
+                Density(32.0),
+                CollisionShape(Cuboid(half_width: 8.0, half_height: 0.5)),
+                Trigger(on: Clicked, act: Inhabit(ThisEntity))
+            ],
+        )
     ]
 )
