@@ -59,6 +59,9 @@ pub mod ser {
 
         Light(LightKind, Color),
 
+        SpriteSensor,
+        LineSensor { width: f32 },
+
         InitialTransform(Transform),
     }
 

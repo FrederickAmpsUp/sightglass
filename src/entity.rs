@@ -21,4 +21,13 @@ pub mod components {
         pub half_angle: f32,
         pub color: glam::Vec3
     }
+
+    pub struct SpriteSensor {
+        pub id: u32,
+    }
+
+    pub struct LineSensor {
+        pub id: u32,
+        pub width: f32,
+    }
 } // mod components

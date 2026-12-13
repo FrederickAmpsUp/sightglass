@@ -9,15 +9,34 @@ fn copy_assets() {
 
 fn compile_shaders() {
     let wesl = Wesl::new("src/shaders");
-    wesl.build_artifact(&"package::gbuffer".parse().unwrap(), "gbuffer");
-    wesl.build_artifact(&"package::light_segment".parse().unwrap(), "light_segment");
-    wesl.build_artifact(&"package::light_draw".parse().unwrap(), "light_draw");
-    wesl.build_artifact(&"package::light_accum".parse().unwrap(), "light_accum");
     wesl.build_artifact(
-        &"package::light_accum_mip".parse().unwrap(),
+        &"package::passes::s00_gbuffer_sprite".parse().unwrap(),
+        "gbuffer_sprite",
+    );
+    wesl.build_artifact(
+        &"package::passes::s01_gbuffer_sensor".parse().unwrap(),
+        "gbuffer_sensor",
+    );
+    wesl.build_artifact(
+        &"package::passes::s02_light_segment".parse().unwrap(),
+        "light_segment",
+    );
+    wesl.build_artifact(
+        &"package::passes::s03_light_draw".parse().unwrap(),
+        "light_draw",
+    );
+    wesl.build_artifact(
+        &"package::passes::s04_light_accum".parse().unwrap(),
+        "light_accum",
+    );
+    wesl.build_artifact(
+        &"package::passes::s05_light_accum_mip".parse().unwrap(),
         "light_accum_mip",
     );
-    wesl.build_artifact(&"package::compositor".parse().unwrap(), "compositor");
+    wesl.build_artifact(
+        &"package::passes::s06_compositor".parse().unwrap(),
+        "compositor",
+    );
 }
 
 fn main() {

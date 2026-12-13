@@ -69,6 +69,15 @@ Scene(
                 CollisionShape(Cuboid(half_width: 8.0, half_height: 0.5)),
                 Trigger(on: Clicked, act: Inhabit(ThisEntity))
             ],
-        )
+        ),
+        EntityTemplate(
+            components: [
+                Label("sensor"),
+                InitialTransform(Transform(
+                    position: Vec2(512.0, 512.0),
+                )),
+                LineSensor(width: 16)
+            ]
+        ),
     ]
 )

@@ -4,7 +4,7 @@
 
 use std::sync::Arc;
 
-use winit::{event_loop::ActiveEventLoop, keyboard::KeyCode, window::Window};
+use winit::{keyboard::KeyCode, window::Window};
 
 use crate::{
     assets::AssetManager, clock::Clock, keyboard::KeyboardState, mouse::MouseState, player::Player, renderer::Renderer, scene::Scene, transform::Transform, viewport::Viewport,
@@ -44,6 +44,8 @@ pub struct Engine {
     pub mouse: MouseState,
     pub keyboard: KeyboardState,
 
+    pub sensor_count: u32,
+
     pub window: Arc<Window>,
 }
 
@@ -70,6 +72,7 @@ impl Engine {
             },
             mouse: MouseState::default(),
             keyboard: KeyboardState::new(),
+            sensor_count: 0,
             window,
         })
     }
@@ -438,6 +441,17 @@ impl Engine {
         self.do_actions()?;
         self.update_viewport()?;
         self.renderer.set_time(time);
+
+        if let Some(scene) = &mut self.scene {
+            if let Some(sensor_entity) = scene.get_entity_by_label("sensor") {
+                if let Ok(sensor) = scene.ecs_world.query_one::<&crate::entity::components::LineSensor>(sensor_entity).get() {
+                    if let Ok(sensor_val) = self.renderer.get_sensor(sensor.id as u64) {
+                        log::info!("{}", sensor_val);
+                    }
+                }
+            }
+        }
+
         self.end_frame()?;
         
         log::debug!(
@@ -485,6 +499,7 @@ impl Engine {
 
         let Some(Scene {
             ecs_world,
+            labeled_entities: _,
             physics_world: _,
         }) = &mut self.scene
         else {
@@ -591,6 +606,16 @@ impl Engine {
                 };
             }
 
+            SpriteSensor => {
+                self.sensor_count += 1;
+                ecs_world.insert_one(entity, components::SpriteSensor { id: self.sensor_count })?;
+            }
+            
+            LineSensor { width } => {
+                self.sensor_count += 1;
+                ecs_world.insert_one(entity, components::LineSensor { width: *width, id: self.sensor_count })?;
+            }
+
             InitialTransform(transform) => {
                 ecs_world.insert_one(entity, transform.clone())?;
             }
@@ -653,6 +678,7 @@ impl Engine {
     ) -> anyhow::Result<()> {
         self.scene = Some(Scene {
             ecs_world: hecs::World::new(),
+            labeled_entities: std::collections::HashMap::new(),
             physics_world: PhysicsWorld::new(),
         });
 

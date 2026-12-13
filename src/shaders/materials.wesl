@@ -4,13 +4,12 @@
 
 const MATERIAL_NONE = 0u;
 const MATERIAL_REFLECTOR = 1u;
-const MATERIAL_RESERVED  = 2u;
+const MATERIAL_ABSORBER  = 2u;
 const MATERIAL_REFRACTOR = 3u;
 const MATERIAL_DIFFUSER  = 4u;
 
 const REFRACTOR_IOR = 1.45;
 const DISPERSION = 0.02;
-// todo: dispersion
 fn get_ior(material: u32, channel: u32) -> f32 {
     switch material {
         case MATERIAL_REFRACTOR: {

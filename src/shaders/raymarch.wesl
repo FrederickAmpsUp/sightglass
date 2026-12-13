@@ -9,7 +9,7 @@ fn march(
     direction: vec2<f32>,
     initial_type: u32,
     out_norm: ptr<function, vec2<f32>>,
-    out_albd: ptr<function, vec3<f32>>,
+    out_albd: ptr<function, vec4<f32>>,
     out_gbuffer_sample: ptr<function, GBufferSample>,
     out_next_pos: ptr<function, vec2<f32>>,
 ) -> bool {
@@ -60,7 +60,7 @@ fn march(
             // record the last normal found along the ray
         if (sample.gb_type > 0u) {
             *out_norm = sample.gb_norm.xy;
-            *out_albd = sample.gb_albd.rgb;
+            *out_albd = sample.gb_albd;
         }
 
         if (sample.gb_type != initial_type) {

@@ -4,7 +4,7 @@
 
 import package::{raymarch::march, uniforms::uniforms, gbuffer_sample::{sample_gbuffer, GBufferSample}, rotate::rotate2d};
 import package::materials::{
-    MATERIAL_NONE, MATERIAL_REFLECTOR, MATERIAL_RESERVED,
+    MATERIAL_NONE, MATERIAL_REFLECTOR, MATERIAL_ABSORBER,
     MATERIAL_REFRACTOR, MATERIAL_DIFFUSER, REFRACTOR_IOR, get_ior,
     is_transparent
 };
@@ -47,10 +47,31 @@ var<storage, read_write> vertices: array<SegmentVertex>;
 @group(2) @binding(2)
 var<storage, read> light_buffer: LightBuffer;
 
+@group(3) @binding(0)
+var<storage, read_write> sensors: array<array<atomic<u32>, 4>>;
+
 const MAX_SEGMENTS_PER_THREAD = 10u;
 
 var<private> local_vertices: array<SegmentVertex, 2*MAX_SEGMENTS_PER_THREAD>;
 var<private> local_vertex_count = 0u;
+
+fn add_sensor(id: u32, color: vec4<f32>) {
+    for (var i = 0; i < 4; i++) {
+        var old_bits = atomicLoad(&sensors[id][i]);
+
+        loop {
+            let new_float = bitcast<f32>(old_bits) + color[i];
+            let new_bits = bitcast<u32>(new_float);
+
+            let res = atomicCompareExchangeWeak(&sensors[id][i], old_bits, new_bits);
+
+            if (res.exchanged) {
+                break;
+            }
+            old_bits = res.old_value;
+        }
+    }
+}
 
 fn push_vertex(position: vec2<f32>, color: vec4<f32>) {
     let vert = SegmentVertex(position, color.rg, color.ba);
@@ -124,7 +145,7 @@ fn cs_main(
     var ior = get_ior(mat_type, channel);
 
     var norm: vec2<f32>;
-    var albd: vec3<f32>;
+    var albd: vec4<f32>;
     var gbuffer_sample: GBufferSample;
     var next_pos: vec2<f32>;
 
@@ -136,8 +157,12 @@ fn cs_main(
             break;
         }
         push_vertex(next_pos, color);
-        
-        color *= vec4<f32>(albd, 1.0);
+       
+        if (albd.w > 0.5) {
+            let id = u32(floor(albd.w));
+            add_sensor(id, color);
+        }
+        color *= vec4<f32>(albd.rgb, 1.0);
 
         let new_mat_type = gbuffer_sample.gb_type;
         let new_ior = get_ior(new_mat_type, channel);
@@ -164,10 +189,6 @@ fn cs_main(
             switch new_mat_type {
                 case MATERIAL_REFLECTOR: {
                     rd = reflect(rd, norm);
-                    break;
-                }
-                case MATERIAL_RESERVED : { // absorber?
-                    // TODO
                 }
                 case MATERIAL_DIFFUSER : {
                     rd = normalize(random_in_unit_circle(&seed) + norm);
@@ -175,6 +196,10 @@ fn cs_main(
                 }
 
                 default: {}
+            }
+
+            if (new_mat_type == MATERIAL_ABSORBER) {
+                break;
             }
 
             //mat_type = new_mat_type;

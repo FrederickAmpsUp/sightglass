@@ -8,17 +8,241 @@ use crate::{
     viewport::Viewport,
 };
 use bytemuck::{offset_of, Pod, Zeroable};
-use std::sync::Arc;
+use std::sync::{Arc, mpsc::{Receiver, Sender}};
 use wesl::include_wesl;
 use winit::window::Window;
 
+struct DynGpuBuffer<T: Pod> {
+    size: u64,
+    capacity: u64,
+    buffer: Option<wgpu::Buffer>,
+    usages: wgpu::BufferUsages,
+
+    _marker: std::marker::PhantomData<T>
+}
+
+impl<T: Pod> DynGpuBuffer<T> {
+    fn new(usages: wgpu::BufferUsages) -> Self {
+        Self {
+            size: 0,
+            capacity: 0,
+            buffer: None,
+            usages,
+
+            _marker: std::marker::PhantomData
+        }
+    }
+    
+    pub fn grow(&mut self, device: &wgpu::Device, min_capacity: u64) {
+        if min_capacity <= self.capacity { return; }
+
+        let el_size = size_of::<T>() as u64;
+
+        // Double the instance count capacity, or use min_capacity (with a sensible default minimum like 64)
+        let new_capacity = std::cmp::max(
+            min_capacity,
+            std::cmp::max(self.capacity * 2, 64),
+        );
+
+        let new_size = new_capacity * el_size;
+
+        self.buffer = Some(device.create_buffer(&wgpu::BufferDescriptor {
+            label: Some(format!("dyn buffer of {}", std::any::type_name::<T>()).as_str()),
+            size: new_size,
+            usage: self.usages,
+            mapped_at_creation: false,
+        }));
+
+        self.capacity = new_capacity;
+    }
+
+    pub fn write_elements(
+        &mut self,
+        device: &wgpu::Device,
+        queue: &wgpu::Queue,
+        start_pos: u64,
+        elements: &[T],
+    ) -> anyhow::Result<()> {
+        if elements.len() == 0 {
+            return Ok(());
+        }
+
+        let required_capacity: u64 = start_pos + elements.len() as u64;
+
+        if required_capacity >= self.capacity {
+            self.grow(device, required_capacity);
+        }
+
+        let Some(buffer) = &self.buffer else {
+            anyhow::bail!("failed to create buffer");
+        };
+
+        self.size = std::cmp::max(required_capacity, self.size);
+
+        let el_size = size_of::<T>() as u64;
+
+        queue.write_buffer_with(
+                buffer,
+                el_size * start_pos,
+                std::num::NonZero::new(el_size * elements.len() as u64)
+                    .ok_or(anyhow::anyhow!("element must not be zero size"))?,
+            )
+            .ok_or(anyhow::anyhow!("failed to write buffer"))?
+            .copy_from_slice(bytemuck::cast_slice(elements));
+
+        Ok(())
+    }
+
+    pub fn buffer(&self) -> Option<&wgpu::Buffer> {
+        self.buffer.as_ref()
+    }
+
+    pub fn size(&self) -> u64 {
+        self.size
+    }
+
+    pub fn capacity(&self) -> u64 {
+        self.capacity
+    }
+}
+
+enum BufferReadbackState {
+    Available,
+    Mapping,
+    Ready
+}
+
+struct BufferReadbackManager {
+    staging_buffers: [(BufferReadbackState, wgpu::Buffer); Self::NUM_STAGING_BUFFERS],
+    size: u64,
+
+    tx: Sender<(usize, anyhow::Result<()>)>,
+    rx: Receiver<(usize, anyhow::Result<()>)>,
+}
+
+impl BufferReadbackManager {
+    const NUM_STAGING_BUFFERS: usize = 3;
+
+    pub fn new(device: &wgpu::Device, size: u64) -> Self {
+        let staging_buffers = std::array::from_fn(|_| {
+            (BufferReadbackState::Available, device.create_buffer(&wgpu::BufferDescriptor {
+                label: Some("readback staging buffer"),
+                size,
+                usage: wgpu::BufferUsages::COPY_DST | wgpu::BufferUsages::MAP_READ,
+                mapped_at_creation: false
+            }))
+        });
+
+        let (tx, rx) = std::sync::mpsc::channel();
+
+        Self {
+            staging_buffers,
+            size,
+            tx, rx
+        }
+    }
+
+    pub fn resize(&mut self, new_size: u64) {
+        self.size = new_size;
+    }
+
+    pub fn read<T: Pod>(&mut self, dst: &mut [T]) -> bool {
+        while let Ok((index, result)) = self.rx.try_recv() {
+            match result {
+                Ok(()) => {
+                    self.staging_buffers[index].0 = BufferReadbackState::Ready;
+                }
+                Err(err) => {
+                    log::error!("Buffer readback failed: {err}");
+                    self.staging_buffers[index].0 = BufferReadbackState::Available;
+                }
+            }
+        }
+
+        let Some(slot) = self.staging_buffers.iter_mut()
+            .find(|slot| matches!(slot.0, BufferReadbackState::Ready))
+        else {
+            return false;
+        };
+
+        if dst.len() * size_of::<T>() > self.size as usize {
+            return false;
+        }
+
+        let success = if let Ok(view) = slot.1.get_mapped_range(..(dst.len() * size_of::<T>()) as u64) {
+            dst.copy_from_slice(bytemuck::cast_slice(&view));
+            true
+        } else {
+            false
+        };
+
+        slot.1.unmap();
+        slot.0 = BufferReadbackState::Available;
+
+        success
+    }
+
+    pub fn read_from_buffer(&mut self, device: &wgpu::Device, encoder: &mut wgpu::CommandEncoder, buffer: &wgpu::Buffer) -> anyhow::Result<()> {
+        let Some((index, slot)) = self.staging_buffers.iter_mut()
+            .enumerate()
+            .find(|(_, slot)| matches!(slot.0, BufferReadbackState::Available))
+        else {
+            return Err(anyhow::anyhow!("no available buffer"));
+        };
+
+        if slot.1.size() < self.size {
+            slot.1 = device.create_buffer(&wgpu::BufferDescriptor {
+                label: Some("readback staging buffer"),
+                size: self.size,
+                usage: wgpu::BufferUsages::COPY_DST | wgpu::BufferUsages::MAP_READ,
+                mapped_at_creation: false
+
+            });
+        }
+
+        anyhow::ensure!(
+            self.size >= buffer.size(),
+            format!("source buffer too large, ({}, max {})", buffer.size(), self.size)
+        );
+
+        anyhow::ensure!(
+            buffer.size() % wgpu::COPY_BUFFER_ALIGNMENT == 0,
+            "size must be a multiple of wgpu::COPY_BUFFER_ALIGNMENT"
+        );
+
+        let size = buffer.size();
+
+        encoder.copy_buffer_to_buffer(buffer, 0, &slot.1, 0, Some(size));
+
+        let tx = self.tx.clone();
+
+        encoder.map_buffer_on_submit(&slot.1, wgpu::MapMode::Read, ..size, move |result| {
+            let _ = tx.send((index, result.map_err(anyhow::Error::from)));
+        });
+
+        slot.0 = BufferReadbackState::Mapping;
+
+        Ok(())
+    }
+}
+
 #[repr(C)]
 #[derive(Copy, Clone, Default, Pod, Zeroable)]
-struct GBufferInstanceInput {
+struct GBufferSpriteInstanceInput {
     pub size: glam::Vec2,
     pub position: glam::Vec2,
     pub rotation: f32,
     pub texture_offset: [u32; 2],
+    pub sensor_id: u32,
+}
+
+#[repr(C)]
+#[derive(Copy, Clone, Default, Pod, Zeroable)]
+struct GBufferSensorInstanceInput {
+    pub position: glam::Vec2,
+    pub rotation: f32,
+    pub width: f32,
+    pub sensor_id: u32,
 }
 
 #[repr(C)]
@@ -63,6 +287,7 @@ struct LightsBuffer {
     pub wg_args: [LightWorkgroupArgs; Renderer::LIGHT_WORKGROUPS as usize],
 }
 
+#[allow(unused)]
 pub struct Renderer {
     surface: wgpu::Surface<'static>,
     surface_config: wgpu::SurfaceConfiguration,
@@ -81,9 +306,8 @@ pub struct Renderer {
     sprite_atlas_norm_view: wgpu::TextureView,
     sprite_atlas_bind_group: wgpu::BindGroup,
 
-    gbuffer_instance_count: u64,
-    gbuffer_instance_capacity: u64,
-    gbuffer_instance_buffer: wgpu::Buffer,
+    gbuffer_sprite_instance_buffer: DynGpuBuffer<GBufferSpriteInstanceInput>,
+    gbuffer_sensor_instance_buffer: DynGpuBuffer<GBufferSensorInstanceInput>,
 
     gbuffer_type: wgpu::Texture,
     gbuffer_albd: wgpu::Texture,
@@ -100,6 +324,13 @@ pub struct Renderer {
     light_segment_indirect_args: wgpu::Buffer,
 
     light_segment_bind_group: wgpu::BindGroup,
+
+    sensor_readings: DynGpuBuffer<glam::Vec4>,
+    sensor_readback_manager: BufferReadbackManager,
+    cpu_sensor_readings: Vec<glam::Vec4>,
+
+    sensor_bind_group_layout: wgpu::BindGroupLayout,
+    sensor_bind_group: wgpu::BindGroup,
 
     light_map: wgpu::Texture,
     light_map_msaa: wgpu::Texture,
@@ -122,7 +353,8 @@ pub struct Renderer {
     frame_buffer: wgpu::Texture,
 
     // see render_pipeline.excalidraw
-    gbuffer_pipeline: wgpu::RenderPipeline,
+    gbuffer_sprite_pipeline: wgpu::RenderPipeline,
+    gbuffer_sensor_pipeline: wgpu::RenderPipeline,
     light_segment_pipeline: wgpu::ComputePipeline,
     light_draw_pipeline: wgpu::RenderPipeline,
     light_accum_pipeline: wgpu::RenderPipeline,
@@ -282,8 +514,8 @@ impl Renderer {
             }],
         });
 
-        let gbuffer_instance_buffer = device.create_buffer(&wgpu::BufferDescriptor {
-            label: Some("gbuffer instance buffer"),
+        let gbuffer_sprite_instance_buffer = device.create_buffer(&wgpu::BufferDescriptor {
+            label: Some("gbuffer sprite instance buffer"),
             size: 0,
             usage: wgpu::BufferUsages::VERTEX | wgpu::BufferUsages::COPY_DST,
             mapped_at_creation: false,
@@ -482,14 +714,14 @@ impl Renderer {
             ],
         });
 
-        let gbuffer_shader = device.create_shader_module(wgpu::ShaderModuleDescriptor {
-            label: Some("gbuffer"),
-            source: wgpu::ShaderSource::Wgsl(include_wesl!("gbuffer").into()),
+        let gbuffer_sprite_shader = device.create_shader_module(wgpu::ShaderModuleDescriptor {
+            label: Some("gbuffer sprite"),
+            source: wgpu::ShaderSource::Wgsl(include_wesl!("gbuffer_sprite").into()),
         });
 
-        let gbuffer_pipeline_layout =
+        let gbuffer_sprite_pipeline_layout =
             device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
-                label: Some("gbuffer pipeline layout"),
+                label: Some("gbuffer sprite pipeline layout"),
                 bind_group_layouts: &[
                     Some(&uniform_bind_group_layout),
                     Some(&sprite_atlas_bind_group_layout),
@@ -497,46 +729,52 @@ impl Renderer {
                 immediate_size: 0,
             });
 
-        let gbuffer_pipeline = device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
-            label: Some("gbuffer pipeline"),
-            layout: Some(&gbuffer_pipeline_layout),
+        let gbuffer_sprite_pipeline = device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
+            label: Some("gbuffer sprite pipeline"),
+            layout: Some(&gbuffer_sprite_pipeline_layout),
             vertex: wgpu::VertexState {
-                module: &gbuffer_shader,
+                module: &gbuffer_sprite_shader,
                 entry_point: Some("vs_main"),
                 buffers: &[Some(wgpu::VertexBufferLayout {
-                    array_stride: size_of::<GBufferInstanceInput>() as u64,
+                    array_stride: size_of::<GBufferSpriteInstanceInput>() as u64,
                     step_mode: wgpu::VertexStepMode::Instance,
                     attributes: &[
                         wgpu::VertexAttribute {
                             // size
                             format: wgpu::VertexFormat::Float32x2,
-                            offset: offset_of!(GBufferInstanceInput, size) as u64,
+                            offset: offset_of!(GBufferSpriteInstanceInput, size) as u64,
                             shader_location: 0,
                         },
                         wgpu::VertexAttribute {
                             // position
                             format: wgpu::VertexFormat::Float32x2,
-                            offset: offset_of!(GBufferInstanceInput, position) as u64,
+                            offset: offset_of!(GBufferSpriteInstanceInput, position) as u64,
                             shader_location: 1,
                         },
                         wgpu::VertexAttribute {
                             // rotation
                             format: wgpu::VertexFormat::Float32,
-                            offset: offset_of!(GBufferInstanceInput, rotation) as u64,
+                            offset: offset_of!(GBufferSpriteInstanceInput, rotation) as u64,
                             shader_location: 2,
                         },
                         wgpu::VertexAttribute {
                             // texture_offset
                             format: wgpu::VertexFormat::Uint32x2,
-                            offset: offset_of!(GBufferInstanceInput, texture_offset) as u64,
+                            offset: offset_of!(GBufferSpriteInstanceInput, texture_offset) as u64,
                             shader_location: 3,
+                        },
+                        wgpu::VertexAttribute {
+                            // sensor_id
+                            format: wgpu::VertexFormat::Uint32,
+                            offset: offset_of!(GBufferSpriteInstanceInput, sensor_id) as u64,
+                            shader_location: 4,
                         },
                     ],
                 })],
                 compilation_options: wgpu::PipelineCompilationOptions::default(),
             },
             fragment: Some(wgpu::FragmentState {
-                module: &gbuffer_shader,
+                module: &gbuffer_sprite_shader,
                 entry_point: Some("fs_main"),
                 targets: &[
                     Some(wgpu::ColorTargetState {
@@ -562,6 +800,102 @@ impl Renderer {
             }),
             primitive: wgpu::PrimitiveState {
                 topology: wgpu::PrimitiveTopology::TriangleStrip,
+                strip_index_format: None,
+                front_face: wgpu::FrontFace::Ccw,
+                cull_mode: Some(wgpu::Face::Back),
+                polygon_mode: wgpu::PolygonMode::Fill,
+                unclipped_depth: false,
+                conservative: false,
+            },
+            depth_stencil: None,
+            multisample: wgpu::MultisampleState {
+                count: 1,
+                mask: !0,
+                alpha_to_coverage_enabled: false,
+            },
+            multiview_mask: None,
+            cache: None,
+        });
+
+        let gbuffer_sensor_shader = device.create_shader_module(wgpu::ShaderModuleDescriptor {
+            label: Some("gbuffer sensor"),
+            source: wgpu::ShaderSource::Wgsl(include_wesl!("gbuffer_sensor").into()),
+        });
+
+        let gbuffer_sensor_pipeline_layout =
+            device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
+                label: Some("gbuffer sensro pipeline layout"),
+                bind_group_layouts: &[
+                    Some(&uniform_bind_group_layout),
+                ],
+                immediate_size: 0,
+            });
+
+        let gbuffer_sensor_pipeline = device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
+            label: Some("gbuffer sensor pipeline"),
+            layout: Some(&gbuffer_sensor_pipeline_layout),
+            vertex: wgpu::VertexState {
+                module: &gbuffer_sensor_shader,
+                entry_point: Some("vs_main"),
+                buffers: &[Some(wgpu::VertexBufferLayout {
+                    array_stride: size_of::<GBufferSensorInstanceInput>() as u64,
+                    step_mode: wgpu::VertexStepMode::Instance,
+                    attributes: &[
+                        wgpu::VertexAttribute {
+                            // position
+                            format: wgpu::VertexFormat::Float32x2,
+                            offset: offset_of!(GBufferSensorInstanceInput, position) as u64,
+                            shader_location: 0,
+                        },
+                        wgpu::VertexAttribute {
+                            // rotation
+                            format: wgpu::VertexFormat::Float32,
+                            offset: offset_of!(GBufferSensorInstanceInput, rotation) as u64,
+                            shader_location: 1,
+                        },
+                        wgpu::VertexAttribute {
+                            // width
+                            format: wgpu::VertexFormat::Float32,
+                            offset: offset_of!(GBufferSensorInstanceInput, width) as u64,
+                            shader_location: 2,
+                        },
+                        wgpu::VertexAttribute {
+                            // sensor_id
+                            format: wgpu::VertexFormat::Uint32,
+                            offset: offset_of!(GBufferSensorInstanceInput, sensor_id) as u64,
+                            shader_location: 3
+                        },
+                    ],
+                })],
+                compilation_options: wgpu::PipelineCompilationOptions::default(),
+            },
+            fragment: Some(wgpu::FragmentState {
+                module: &gbuffer_sensor_shader,
+                entry_point: Some("fs_main"),
+                targets: &[
+                    Some(wgpu::ColorTargetState {
+                        // type
+                        format: Self::GBUFFER_TYPE_FORMAT,
+                        blend: None,
+                        write_mask: wgpu::ColorWrites::ALL,
+                    }),
+                    Some(wgpu::ColorTargetState {
+                        // albd
+                        format: Self::GBUFFER_ALBD_FORMAT,
+                        blend: None,
+                        write_mask: wgpu::ColorWrites::ALL,
+                    }),
+                    Some(wgpu::ColorTargetState {
+                        // norm
+                        format: Self::GBUFFER_NORM_FORMAT,
+                        blend: None,
+                        write_mask: wgpu::ColorWrites::ALL,
+                    }),
+                ],
+                compilation_options: wgpu::PipelineCompilationOptions::default(),
+            }),
+            primitive: wgpu::PrimitiveState {
+                topology: wgpu::PrimitiveTopology::LineList,
                 strip_index_format: None,
                 front_face: wgpu::FrontFace::Ccw,
                 cull_mode: Some(wgpu::Face::Back),
@@ -636,6 +970,7 @@ impl Renderer {
                         binding: 2,
                         visibility: wgpu::ShaderStages::COMPUTE,
                         ty: wgpu::BindingType::Buffer {
+                            // lights
                             ty: wgpu::BufferBindingType::Storage { read_only: true },
                             has_dynamic_offset: false,
                             min_binding_size: std::num::NonZero::new(
@@ -684,6 +1019,31 @@ impl Renderer {
                 },
             ],
         });
+
+        let mut sensor_readings = DynGpuBuffer::new(wgpu::BufferUsages::COPY_SRC | wgpu::BufferUsages::COPY_DST | wgpu::BufferUsages::STORAGE);
+        sensor_readings.grow(&device, 1);
+        let sensor_readback_manager = BufferReadbackManager::new(&device, sensor_readings.capacity() * size_of::<glam::Vec4>() as u64);
+        let cpu_sensor_readings = vec![glam::Vec4::default()];
+
+        let sensor_bind_group_layout = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
+            label: Some("sensor bind group layout"),
+            entries: &[
+                wgpu::BindGroupLayoutEntry {
+                    binding: 0,
+                    visibility: wgpu::ShaderStages::COMPUTE | wgpu::ShaderStages::FRAGMENT,
+                    ty: wgpu::BindingType::Buffer {
+                        ty: wgpu::BufferBindingType::Storage { read_only: false },
+                        has_dynamic_offset: false,
+                        min_binding_size: None
+                    },
+                    count: None
+                }
+            ],
+        });
+
+        let sensor_bind_group = Self::create_sensor_bind_group(
+            &device, &sensor_bind_group_layout,
+            sensor_readings.buffer().ok_or(anyhow::anyhow!("no sensor buffer"))?);
 
         let light_map = Self::create_world_buffer(&device, Self::LIGHT_MAP_FORMAT);
         let light_map_msaa = device.create_texture(&wgpu::TextureDescriptor {
@@ -803,6 +1163,7 @@ impl Renderer {
                     Some(&uniform_bind_group_layout),
                     Some(&gbuffer_bind_group_layout),
                     Some(&light_segment_bind_group_layout),
+                    Some(&sensor_bind_group_layout),
                 ],
                 immediate_size: 0,
             });
@@ -1099,6 +1460,7 @@ impl Renderer {
                     Some(&uniform_bind_group_layout),
                     Some(&gbuffer_bind_group_layout),
                     Some(&light_map_bind_group_layout),
+                    Some(&sensor_bind_group_layout),
                 ],
                 immediate_size: 0,
             });
@@ -1161,9 +1523,10 @@ impl Renderer {
 
             sprite_atlas_bind_group,
 
-            gbuffer_instance_count: 0,
-            gbuffer_instance_capacity: 0,
-            gbuffer_instance_buffer,
+            gbuffer_sprite_instance_buffer:
+                DynGpuBuffer::new(wgpu::BufferUsages::VERTEX | wgpu::BufferUsages::COPY_DST),
+            gbuffer_sensor_instance_buffer:
+                DynGpuBuffer::new(wgpu::BufferUsages::VERTEX | wgpu::BufferUsages::COPY_DST),
 
             gbuffer_type,
             gbuffer_albd,
@@ -1178,6 +1541,13 @@ impl Renderer {
             light_segment_indirect_args,
             lights_buffer,
             light_segment_bind_group,
+
+            sensor_readings,
+            sensor_readback_manager,
+            cpu_sensor_readings,
+
+            sensor_bind_group_layout,
+            sensor_bind_group,
 
             light_map_msaa,
             light_map,
@@ -1199,7 +1569,8 @@ impl Renderer {
 
             frame_buffer,
 
-            gbuffer_pipeline,
+            gbuffer_sprite_pipeline,
+            gbuffer_sensor_pipeline,
             light_segment_pipeline,
             light_draw_pipeline,
             light_accum_pipeline,
@@ -1262,9 +1633,13 @@ impl Renderer {
                 label: Some("main render encoder"),
             });
 
+        if !self.sensor_readback_manager.read(&mut self.cpu_sensor_readings) {
+            log::warn!("failed to read sensors");
+        }
+
         {
             let mut gbuffer_pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
-                label: Some("gbuffer pass"),
+                label: Some("gbuffer sprite pass"),
                 color_attachments: &[
                     Some(wgpu::RenderPassColorAttachment {
                         view: &self.gbuffer_type_view,
@@ -1315,12 +1690,27 @@ impl Renderer {
                 occlusion_query_set: None,
             });
 
-            if self.gbuffer_instance_count > 0 {
-                gbuffer_pass.set_pipeline(&self.gbuffer_pipeline);
+            // draw sprites
+            if self.gbuffer_sprite_instance_buffer.size() > 0 {
+                gbuffer_pass.set_pipeline(&self.gbuffer_sprite_pipeline);
                 gbuffer_pass.set_bind_group(0, &self.uniform_bind_group, &[]);
                 gbuffer_pass.set_bind_group(1, &self.sprite_atlas_bind_group, &[]);
-                gbuffer_pass.set_vertex_buffer(0, self.gbuffer_instance_buffer.slice(..));
-                gbuffer_pass.draw(0..4, 0..(self.gbuffer_instance_count as u32));
+                gbuffer_pass.set_vertex_buffer(0,
+                    self.gbuffer_sprite_instance_buffer
+                    .buffer().ok_or(anyhow::anyhow!("no instance buffer"))?
+                    .slice(..));
+                gbuffer_pass.draw(0..4, 0..(self.gbuffer_sprite_instance_buffer.size() as u32));
+            }
+
+            // draw sensors
+            if self.gbuffer_sensor_instance_buffer.size() > 0 {
+                gbuffer_pass.set_pipeline(&self.gbuffer_sensor_pipeline);
+                gbuffer_pass.set_bind_group(0, &self.uniform_bind_group, &[]);
+                gbuffer_pass.set_vertex_buffer(0,
+                    self.gbuffer_sensor_instance_buffer
+                    .buffer().ok_or(anyhow::anyhow!("no instance buffer"))?
+                    .slice(..));
+                gbuffer_pass.draw(0..2, 0..(self.gbuffer_sensor_instance_buffer.size() as u32));
             }
         }
 
@@ -1336,6 +1726,10 @@ impl Renderer {
             }]),
         );
 
+        if let Some(sensor_buf) = self.sensor_readings.buffer() {
+            encoder.clear_buffer(sensor_buf, 0, None);
+        }
+
         {
             let mut light_segment_pass = encoder.begin_compute_pass(&wgpu::ComputePassDescriptor {
                 label: Some("light segment pass"),
@@ -1346,8 +1740,16 @@ impl Renderer {
             light_segment_pass.set_bind_group(0, &self.uniform_bind_group, &[]);
             light_segment_pass.set_bind_group(1, &self.gbuffer_bind_group, &[]);
             light_segment_pass.set_bind_group(2, &self.light_segment_bind_group, &[]);
+            light_segment_pass.set_bind_group(3, &self.sensor_bind_group, &[]);
 
             light_segment_pass.dispatch_workgroups(Self::LIGHT_WORKGROUPS as u32, 1, 1);
+        }
+
+        if let Some(sensor_buf) = self.sensor_readings.buffer() {
+            self.sensor_readback_manager.read_from_buffer(&self.device,
+                &mut encoder, sensor_buf)?;
+        } else {
+            log::warn!("no sensor buffer");
         }
 
         {
@@ -1474,6 +1876,7 @@ impl Renderer {
             compositor_pass.set_bind_group(0, &self.uniform_bind_group, &[]);
             compositor_pass.set_bind_group(1, &self.gbuffer_bind_group, &[]);
             compositor_pass.set_bind_group(2, &self.light_accum_bind_group, &[]);
+            compositor_pass.set_bind_group(3, &self.sensor_bind_group, &[]);
             compositor_pass.draw(0..4, 0..1);
         }
 
@@ -1506,77 +1909,78 @@ impl Renderer {
         self.uniforms_dirty = false;
     }
 
-    fn grow_gbuffer_instance_buffer(&mut self, min_capacity: u64) {
-        let instance_size = size_of::<GBufferInstanceInput>() as u64;
+    fn ensure_sensor(&mut self, id: u64) -> anyhow::Result<()> {
+        let size = id + 1;
+        self.sensor_readings.grow(&self.device, size);
 
-        // Double the instance count capacity, or use min_capacity (with a sensible default minimum like 64)
-        let new_capacity = std::cmp::max(
-            min_capacity,
-            std::cmp::max(self.gbuffer_instance_capacity * 2, 64),
-        );
+        self.sensor_bind_group = Self::create_sensor_bind_group(
+            &self.device, &self.sensor_bind_group_layout,
+            self.sensor_readings.buffer().ok_or(anyhow::anyhow!("no sensor buffer"))?);
 
-        let new_size = new_capacity * instance_size;
+        self.sensor_readback_manager.resize(self.sensor_readings.capacity() * size_of::<glam::Vec4>() as u64);
+        self.cpu_sensor_readings.resize(size as usize, glam::Vec4::default());
 
-        self.gbuffer_instance_buffer = self.device.create_buffer(&wgpu::BufferDescriptor {
-            label: Some("gbuffer instance buffer"),
-            size: new_size,
-            usage: wgpu::BufferUsages::VERTEX | wgpu::BufferUsages::COPY_DST,
-            mapped_at_creation: false,
-        });
-
-        self.gbuffer_instance_capacity = new_capacity;
-    }
-
-    fn write_gbuffer_instances(
-        &mut self,
-        start_pos: u64,
-        instances: &[GBufferInstanceInput],
-    ) -> anyhow::Result<()> {
-        if instances.len() == 0 {
-            return Ok(());
-        }
-
-        let required_capacity: u64 = start_pos + instances.len() as u64;
-
-        if required_capacity >= self.gbuffer_instance_capacity {
-            self.grow_gbuffer_instance_buffer(required_capacity);
-        }
-
-        self.gbuffer_instance_count = std::cmp::max(required_capacity, self.gbuffer_instance_count);
-
-        let instance_size = size_of::<GBufferInstanceInput>() as u64;
-
-        self.queue
-            .write_buffer_with(
-                &self.gbuffer_instance_buffer,
-                instance_size * start_pos,
-                std::num::NonZero::new(instance_size * instances.len() as u64)
-                    .ok_or(anyhow::anyhow!("instance must not be zero size"))?,
-            )
-            .ok_or(anyhow::anyhow!("failed to write buffer"))?
-            .copy_from_slice(bytemuck::cast_slice(instances));
+        log::debug!("using {} sensors, buffer capacity {}",
+            size, self.sensor_readings.capacity() * size_of::<glam::Vec4>() as u64);
 
         Ok(())
     }
 
     fn update_sprites(&mut self, ecs_world: &hecs::World) -> anyhow::Result<()> {
-        let instances: Vec<GBufferInstanceInput> = ecs_world
-            .query::<(Option<&Transform>, &SpriteId)>()
+        use crate::entity::components::SpriteSensor;
+        let instances: Vec<_> = ecs_world
+            .query::<(Option<&Transform>, Option<&SpriteSensor>, &SpriteId)>()
             .iter()
-            .map(|(transform, sprite_id)| GBufferInstanceInput {
-                position: transform.unwrap_or(&Transform::IDENTITY).position,
-                rotation: transform.unwrap_or(&Transform::IDENTITY).rotation,
-                size: glam::UVec2::from(self.sprite_atlas.get_size(sprite_id).unwrap_or((0, 0)))
-                    .as_vec2(),
-                texture_offset: self
-                    .sprite_atlas
-                    .get_offset(sprite_id)
-                    .unwrap_or((0, 0))
-                    .into(),
-            })
-            .collect();
+            .map(|(transform, sensor, sprite_id)| {
+                let transform = transform.unwrap_or(&Transform::IDENTITY);
 
-        self.write_gbuffer_instances(0, &instances)?;
+                if let Some(sensor) = sensor {
+                    if let Err(e) = self.ensure_sensor(sensor.id as u64) {
+                        log::error!("error resizing sensor resources: {e}");
+                    }
+                }
+
+                GBufferSpriteInstanceInput {
+                    position: transform.position,
+                    rotation: transform.rotation,
+                    size: glam::UVec2::from(self.sprite_atlas.get_size(sprite_id).unwrap_or((0, 0)))
+                        .as_vec2(),
+                    texture_offset: self
+                        .sprite_atlas
+                        .get_offset(sprite_id)
+                        .unwrap_or((0, 0))
+                        .into(),
+                    sensor_id: sensor.unwrap_or(&SpriteSensor { id: 0 }).id
+                }
+            }).collect();
+
+        self.gbuffer_sprite_instance_buffer.write_elements(&self.device, &self.queue, 0, &instances)?;
+
+        Ok(())
+    }
+
+    fn update_sensors(&mut self, ecs_world: &hecs::World) -> anyhow::Result<()> {
+        use crate::entity::components::LineSensor;
+        let instances : Vec<_> = ecs_world
+            .query::<(Option<&Transform>, &LineSensor)>()
+            .iter()
+            .map(|(transform, sensor)| {
+                let transform = transform.unwrap_or(&Transform::IDENTITY);
+
+                if let Err(e) = self.ensure_sensor(sensor.id as u64) {
+                    log::error!("error resizing sensor resources: {e}");
+                }
+
+                GBufferSensorInstanceInput {
+                    position: transform.position,
+                    rotation: transform.rotation,
+                    width: sensor.width,
+                    sensor_id: sensor.id,
+                }
+            }).collect();
+
+        self.gbuffer_sensor_instance_buffer.write_elements(&self.device, &self.queue, 0, &instances)?;
+
 
         Ok(())
     }
@@ -1675,8 +2079,31 @@ impl Renderer {
 
     pub fn update_entities(&mut self, ecs_world: &hecs::World) -> anyhow::Result<()> {
         self.update_sprites(ecs_world)?;
+        self.update_sensors(ecs_world)?;
         self.update_lights(ecs_world)?;
         Ok(())
+    }
+
+    pub fn get_sensor(&self, id: u64) -> anyhow::Result<glam::Vec4> {
+        self.cpu_sensor_readings.get(id as usize)
+            .map_or(Err(anyhow::anyhow!("no such sensor")), |v| Ok(v.clone()))
+    }
+
+    fn create_sensor_bind_group(device: &wgpu::Device, layout: &wgpu::BindGroupLayout, buffer: &wgpu::Buffer) -> wgpu::BindGroup {
+        device.create_bind_group(&wgpu::BindGroupDescriptor {
+            label: Some("sensor bind group"),
+            layout: layout,
+            entries: &[
+                wgpu::BindGroupEntry {
+                    binding: 0,
+                    resource: wgpu::BindingResource::Buffer(wgpu::BufferBinding {
+                        buffer,
+                        offset: 0,
+                        size: None
+                    }),
+                },
+            ]
+        })
     }
 
     fn random_f32(&mut self) -> f32 {

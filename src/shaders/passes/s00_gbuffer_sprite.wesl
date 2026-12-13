@@ -11,6 +11,7 @@ struct VertexInput {
     @location(1) position: vec2<f32>,
     @location(2) rotation: f32,
     @location(3) texture_offset: vec2<u32>,
+    @location(4) sensor_id: u32,
 }
 
 struct VertexOutput {
@@ -20,6 +21,7 @@ struct VertexOutput {
     @location(1) @interpolate(flat) size: vec2<f32>,
     @location(2) @interpolate(flat) texture_offset: vec2<u32>,
     @location(3) @interpolate(flat) rotation: f32,
+    @location(4) @interpolate(flat) sensor_id: u32,
 }
 
 struct FragmentOutput {
@@ -114,6 +116,7 @@ fn vs_main(in: VertexInput) -> VertexOutput {
     out.size = in.size;
     out.texture_offset = in.texture_offset;
     out.rotation = in.rotation;
+    out.sensor_id = in.sensor_id;
 
     return out;
 }
@@ -129,7 +132,7 @@ fn fs_main(in: VertexOutput) -> FragmentOutput {
     }
 
     out.gb_type = sprite.s_type;
-    out.gb_albd = sprite.s_albd;
+    out.gb_albd = vec4<f32>(sprite.s_albd.rgb, f32(in.sensor_id));
     // rotate the normals
     out.gb_norm = vec4<f32>(normalize(rotate2d(-in.rotation) * (sprite.s_norm.xy * 2.0 - 1.0)) * 0.5 + 0.5, sprite.s_norm.z, 0.0);
 

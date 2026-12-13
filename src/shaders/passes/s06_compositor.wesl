@@ -2,12 +2,15 @@
 //
 // SPDX-License-Identifier: GPL-3.0-only
 
-import package::{uniforms::uniforms, gbuffer_sample::sample_gbuffer, cubic::textureSampleBicubic};
+import package::{uniforms::uniforms, gbuffer_sample::sample_gbuffer, cubic::textureSampleBicubic, materials::MATERIAL_ABSORBER};
 
 @group(2) @binding(0)
 var light_map_sampler: sampler;
 @group(2) @binding(1)
 var light_map: texture_2d<f32>;
+
+@group(3) @binding(0)
+var<storage, read_write> sensors: array<vec4<f32>>;
 
 struct VertexOutput {
     @builtin(position) clip_position: vec4<f32>,
@@ -71,6 +74,11 @@ fn fs_main(in: VertexOutput) -> FragmentOutput {
 
     if (gbuffer_sample.gb_type > 0u) {
         col *= gbuffer_sample.gb_albd.rgb * 0.75;
+    }
+
+    if (gbuffer_sample.gb_albd.w > 0.5 && gbuffer_sample.gb_type == MATERIAL_ABSORBER) {
+        let sensor_id = u32(floor(gbuffer_sample.gb_albd.w));
+        col += sensors[sensor_id].rgb;
     }
 
     //col = gbuffer_sample.gb_albd.rgb;
