@@ -8,7 +8,8 @@ use crate::{
     viewport::Viewport,
 };
 use bytemuck::{offset_of, Pod, Zeroable};
-use std::sync::{Arc, mpsc::{Receiver, Sender}};
+use std::sync::Arc;
+use async_channel::{Receiver, Sender};
 use wesl::include_wesl;
 use winit::window::Window;
 
@@ -133,7 +134,7 @@ impl BufferReadbackManager {
             }))
         });
 
-        let (tx, rx) = std::sync::mpsc::channel();
+        let (tx, rx) = async_channel::bounded(Self::NUM_STAGING_BUFFERS);
 
         Self {
             staging_buffers,
@@ -170,8 +171,15 @@ impl BufferReadbackManager {
         }
 
         let success = if let Ok(view) = slot.1.get_mapped_range(..(dst.len() * size_of::<T>()) as u64) {
-            dst.copy_from_slice(bytemuck::cast_slice(&view));
-            true
+            let size_t = size_of::<T>();
+            (0..dst.len()).all(|i| {
+                if let Ok(t) = bytemuck::try_pod_read_unaligned::<T>(&view[i*size_t..(i+1)*size_t]) {
+                    dst[i] = t;
+                    true
+                } else {
+                    false
+                }
+            })
         } else {
             false
         };
@@ -187,7 +195,8 @@ impl BufferReadbackManager {
             .enumerate()
             .find(|(_, slot)| matches!(slot.0, BufferReadbackState::Available))
         else {
-            return Err(anyhow::anyhow!("no available buffer"));
+            log::warn!("no available buffer");
+            return Ok(());
         };
 
         if slot.1.size() < self.size {
@@ -217,7 +226,7 @@ impl BufferReadbackManager {
         let tx = self.tx.clone();
 
         encoder.map_buffer_on_submit(&slot.1, wgpu::MapMode::Read, ..size, move |result| {
-            let _ = tx.send((index, result.map_err(anyhow::Error::from)));
+            let _ = tx.try_send((index, result.map_err(anyhow::Error::from)));
         });
 
         slot.0 = BufferReadbackState::Mapping;

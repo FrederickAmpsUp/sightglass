@@ -2777,6 +2777,7 @@ version = "0.1.0"
 dependencies = [
  "anyhow",
  "aseprite-io",
+ "async-channel",
  "bytemuck",
  "clap",
  "console_error_panic_hook",
