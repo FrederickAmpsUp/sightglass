@@ -4,6 +4,7 @@
 
 use std::sync::Arc;
 
+use glam::Vec4Swizzles;
 use winit::{keyboard::KeyCode, window::Window};
 
 use crate::{
@@ -248,6 +249,55 @@ impl Engine {
         Ok(())
     }
 
+    fn sensor_reading_matches(
+        reading: Vec4,
+        activation: crate::entity::components::SensorActivation
+    ) -> bool {
+        use crate::entity::components::SensorActivation;
+        match activation {
+            SensorActivation::Energy(threshold) => {
+                let energy = reading.xyz().dot(Vec3::ONE);
+                energy > threshold
+            }
+            SensorActivation::Color { color, energy } => {
+                todo!()
+            }
+        }
+    }
+
+    fn evaluate_condition(
+        &mut self, condition: &crate::entity::components::Condition
+    ) -> anyhow::Result<bool> {
+        use crate::entity::components::{Condition, LineSensor, SpriteSensor};
+        match condition {
+            Condition::Sensor { label, activation } => {
+                let Some(scene) = &mut self.scene else {
+                    anyhow::bail!("no scene");
+                };
+
+                let Some(sensor_entity) = scene.get_entity_by_label(label) else {
+                    anyhow::bail!("sensor entity not found");
+                };
+
+                let sensor_id = 
+                    if let Ok(line_sensor) = scene.ecs_world.query_one::<&LineSensor>(sensor_entity).get() {
+                        line_sensor.id
+                    } else
+                    if let Ok(sprite_sensor) = scene.ecs_world.query_one::<&SpriteSensor>(sensor_entity).get() {
+                        sprite_sensor.id
+                    } else {
+                        anyhow::bail!("entity has no sensor");
+                    };
+
+                let reading = self.renderer.get_sensor(sensor_id as u64)?;
+
+                Ok(Self::sensor_reading_matches(reading, activation.clone()))
+            }
+            Condition::AlwaysOn => Ok(true),
+            Condition::AlwaysOff => Ok(false),
+        }
+    }
+
     fn process_click(&mut self) -> anyhow::Result<()> {
         let Some(scene) = &self.scene else {
             return Ok(());
@@ -442,15 +492,10 @@ impl Engine {
         self.update_viewport()?;
         self.renderer.set_time(time);
 
-        if let Some(scene) = &mut self.scene {
-            if let Some(sensor_entity) = scene.get_entity_by_label("sensor") {
-                if let Ok(sensor) = scene.ecs_world.query_one::<&crate::entity::components::LineSensor>(sensor_entity).get() {
-                    if let Ok(sensor_val) = self.renderer.get_sensor(sensor.id as u64) {
-                        log::info!("{}", sensor_val);
-                    }
-                }
-            }
-        }
+        log::info!("{}", self.evaluate_condition(&crate::entity::components::Condition::Sensor {
+            label: "sensor".to_string(),
+            activation: crate::entity::components::SensorActivation::Energy(45.0)
+        }).unwrap_or(false));
 
         self.end_frame()?;
         
@@ -614,6 +659,13 @@ impl Engine {
             LineSensor { width } => {
                 self.sensor_count += 1;
                 ecs_world.insert_one(entity, components::LineSensor { width: *width, id: self.sensor_count })?;
+            }
+
+            Door { width, active } => {
+                ecs_world.insert_one(entity, components::Door {
+                    width: *width,
+                    active: active.clone()
+                })?;
             }
 
             InitialTransform(transform) => {

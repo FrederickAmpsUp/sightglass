@@ -30,4 +30,11 @@ pub mod components {
         pub id: u32,
         pub width: f32,
     }
+
+    pub struct Door {
+        pub width: f32,
+        pub active: Condition,
+    }
+
+    pub use crate::assets::ser::{Condition, SensorActivation};
 } // mod components

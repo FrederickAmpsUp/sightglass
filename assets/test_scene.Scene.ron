@@ -79,5 +79,17 @@ Scene(
                 LineSensor(width: 16)
             ]
         ),
+        EntityTemplate(
+            components: [
+                InitialTransform(Transform(
+                    position: Vec2(548.0, 512.0),
+                    rotation: 1.57079
+                )),
+                Door(width: 32.0, active: Sensor(
+                    label: "sensor",
+                    activation: Energy(15.0),
+                )),
+            ]
+        )
     ]
 )

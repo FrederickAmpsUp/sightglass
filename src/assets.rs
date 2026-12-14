@@ -62,7 +62,28 @@ pub mod ser {
         SpriteSensor,
         LineSensor { width: f32 },
 
+        Door { width: f32, active: Condition },
+
         InitialTransform(Transform),
+    }
+
+    #[derive(Serialize, Deserialize, Clone, Debug)]
+    pub enum Condition {
+        Sensor {
+            label: String,
+            activation: SensorActivation,
+        },
+        AlwaysOn,
+        AlwaysOff
+    }
+
+    #[derive(Serialize, Deserialize, Clone, Debug)]
+    pub enum SensorActivation {
+        Energy(f32),
+        Color {
+            color: Vec3,
+            energy: f32
+        }
     }
 
     #[derive(Serialize, Deserialize, Clone, Debug)]
