@@ -2101,8 +2101,6 @@ impl Renderer {
                     log::error!("error resizing sensor resources: {e}");
                 }
 
-                log::debug!("{}", sensor.id);
-
                 GBufferSensorInstanceInput {
                     position: transform.position,
                     rotation: transform.rotation,

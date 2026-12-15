@@ -3,7 +3,7 @@ Scene(
         // level bounds
         EntityArrayTemplate(
             entity: EntityTemplate(
-                templates: ["block_wall.EntityTemplate.ron"],
+                templates: ["block_wall_new.EntityTemplate.ron"],
                 components: [
                     InitialTransform(Transform(
                         position: Vec2(512.0, 512.0)
@@ -17,7 +17,7 @@ Scene(
         EntityArrayTemplate(
             entity: EntityArrayTemplate(
                 entity: EntityTemplate(
-                    templates: ["block_wall.EntityTemplate.ron"],
+                    templates: ["block_wall_new.EntityTemplate.ron"],
                     components: [
                         InitialTransform(Transform(
                             position: Vec2(528.0, 512.0)
@@ -34,7 +34,7 @@ Scene(
         EntityArrayTemplate(
             entity: EntityArrayTemplate(
                 entity: EntityTemplate(
-                    templates: ["block_wall.EntityTemplate.ron"],
+                    templates: ["block_wall_new.EntityTemplate.ron"],
                     components: [
                         InitialTransform(Transform(
                             position: Vec2(608.0, 528.0)
@@ -51,7 +51,7 @@ Scene(
         EntityArrayTemplate(
             entity: EntityArrayTemplate(
                 entity: EntityTemplate(
-                    templates: ["block_wall.EntityTemplate.ron"],
+                    templates: ["block_wall_new.EntityTemplate.ron"],
                     components: [
                         InitialTransform(Transform(
                             position: Vec2(704.0, 544.0)
@@ -66,7 +66,7 @@ Scene(
             offset: Transform(position: Vec2(16.0, .0)),
         ),
         EntityTemplate(
-            templates: ["block_wall.EntityTemplate.ron"],
+            templates: ["block_wall_new.EntityTemplate.ron"],
             components: [
                 InitialTransform(Transform(
                     position: Vec2(720.0, 560.0),
@@ -173,7 +173,7 @@ Scene(
 
         // room 3
         EntityTemplate(
-            templates: ["block_wall.EntityTemplate.ron"],
+            templates: ["block_wall_new.EntityTemplate.ron"],
             components: [
                 InitialTransform(Transform(
                     position: Vec2(656.0, 544.0),
@@ -225,5 +225,14 @@ Scene(
                 RigidBodyType(Fixed)
             ],
         ),
+
+        EntityTemplate(
+            templates: ["flashpoint.EntityTemplate.ron"],
+            components: [
+                InitialTransform(Transform(
+                    position: Vec2(704.0, 560.0),
+                )),
+            ]
+        )
     ]
 )
