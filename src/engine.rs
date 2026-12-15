@@ -623,6 +623,14 @@ impl Engine {
                 Self::ensure_component::<RigidBodyBuilder>(ecs_world, entity)?.body_type =
                     body_type.clone();
             }
+            LockAxes { x, y } => {
+                let mut component = Self::ensure_component::<RigidBodyBuilder>(ecs_world, entity)?;
+                *component = component.clone().enabled_translations(!x, !y);
+            }
+            LockRotation => {
+                let mut component = Self::ensure_component::<RigidBodyBuilder>(ecs_world, entity)?;
+                *component = component.clone().lock_rotations();
+            }
             Friction(friction) => {
                 Self::ensure_component::<ColliderBuilder>(ecs_world, entity)?.friction = *friction;
             }

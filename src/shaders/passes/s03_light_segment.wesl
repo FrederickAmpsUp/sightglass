@@ -101,13 +101,17 @@ fn cs_main(
 
     var seed = index + u32(uniforms.time * 512.0) * u_total_invocations;
 
-    let light = light_buffer.lights[light_buffer.wg_args[wid.x].light_id];
+    var light = light_buffer.lights[light_buffer.wg_args[wid.x].light_id];
     let light_kind_size = unpack_u16x2(light.kind_size);
     let light_kind = light_kind_size.x;
     let light_size = light_kind_size.y;
 
+    light.position = floor(light.position) + 0.5;
+
     var ray_pos: vec2<f32>;
     var rd: vec2<f32>;
+
+    var intensity = light.color.a;
 
     if (light_kind == 0) {
         // area light
@@ -119,6 +123,8 @@ fn cs_main(
 
         ray_pos = light.position + width * right * x;
         rd = vec2<f32>(-right.y, right.x);
+
+        intensity *= width;
     } else if (light_kind == 1) {
         // spot light
         let x = random1(&seed) - 0.5;
@@ -130,11 +136,12 @@ fn cs_main(
 
         ray_pos = light.position;
         rd = vec2<f32>(-sin(theta), cos(theta));
+
+        intensity *= theta_width;
     } else {
         return;
     }
 
-    let intensity = light.color.a;
     var color = vec4<f32>(light.color.rgb * intensity, 1.0);
 
     let channel = (index + u32(random1(&seed) * 512.0)) % 3;
@@ -156,7 +163,12 @@ fn cs_main(
             push_vertex(ray_pos, color);
             break;
         }
-        push_vertex(next_pos, color);
+
+        if (gbuffer_sample.gb_type == MATERIAL_REFLECTOR) {
+            push_vertex(ray_pos, color);
+        } else {
+            push_vertex(next_pos, color);
+        }
        
         if (albd.w > 0.0) {
             let id = u32(floor(albd.w*255.0));

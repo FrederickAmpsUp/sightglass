@@ -63,7 +63,7 @@ fn march(
             *out_albd = sample.gb_albd;
         }
 
-        if (sample.gb_type != initial_type) {
+        if (sample.gb_type != initial_type && i > 0) {
             let t = min(t_max.x, t_max.y);
             *out_next_pos = initial + dir * t;
             return true;

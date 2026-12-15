@@ -48,6 +48,8 @@ pub mod ser {
         CollisionShape(CollisionShape),
 
         RigidBodyType(RigidBodyType),
+        LockAxes { x: bool, y: bool },
+        LockRotation,
 
         Friction(f32),
         Bounciness(f32),

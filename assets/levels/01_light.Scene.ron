@@ -48,25 +48,51 @@ Scene(
             count: 7,
             offset: Transform(position: Vec2(16.0, 0.0))
         ),
+        EntityArrayTemplate(
+            entity: EntityArrayTemplate(
+                entity: EntityTemplate(
+                    templates: ["block_wall.EntityTemplate.ron"],
+                    components: [
+                        InitialTransform(Transform(
+                            position: Vec2(704.0, 544.0)
+                        )),
+                        RigidBodyType(Fixed),
+                    ],
+                ),
+                count: 2,
+                offset: Transform(position: Vec2(0.0, 32.0)),
+            ),
+            count: 2,
+            offset: Transform(position: Vec2(16.0, .0)),
+        ),
+        EntityTemplate(
+            templates: ["block_wall.EntityTemplate.ron"],
+            components: [
+                InitialTransform(Transform(
+                    position: Vec2(720.0, 560.0),
+                )),
+                RigidBodyType(Fixed),
+            ],
+        ),
 
         // left wall source
         EntityTemplate(
             components: [
                 InitialTransform(Transform(
-position: Vec2(521.0, 560.0),
-                    rotation: 1.57079
+                    position: Vec2(522.0, 560.0),
+                    rotation: -1.57079
                 )),
-                Light(Area(width: 80), Color(r: 20, g: 20, b: 20)),
+                Light(Area(width: 80), Color(r: .25, g: .25, b: .25)),
             ]
         ),
 
         // room 1
         EntityTemplate(
+            templates: ["white_laser.EntityTemplate.ron"],
             components: [
                 InitialTransform(Transform(
                     position: Vec2(560.0, 521.0)
                 )),
-                Light(Laser, Color(r: 10, g: 10, b: 10)),
             ],
         ),
         EntityTemplate(
@@ -96,7 +122,7 @@ position: Vec2(521.0, 560.0),
                 )),
                 Door(width: 48.0, active: Sensor(
                     label: "room 1 sensor",
-                    activation: Energy(10.0),
+                    activation: Energy(8.5),
                 )),
                 CollisionShape(Cuboid(half_width: 24.0, half_height: 0.5)),
                 RigidBodyType(Fixed),
@@ -105,11 +131,11 @@ position: Vec2(521.0, 560.0),
 
         // room 2
         EntityTemplate(
+            templates: ["white_laser.EntityTemplate.ron"],
             components: [
                 InitialTransform(Transform(
                     position: Vec2(624.0, 537.0)
                 )),
-                Light(Laser, Color(r: 10, g: 10, b: 10))
             ]
         ),
         EntityTemplate(
@@ -119,6 +145,84 @@ position: Vec2(521.0, 560.0),
                     position: Vec2(624.0, 583.0),
                 )),
                 LineSensor(width: 16.0),
+            ],
+        ),
+        EntityTemplate(
+            templates: ["block_reflector.EntityTemplate.ron"],
+            components: [
+                InitialTransform(Transform(
+                    position: Vec2(624.0, 568.0),
+                )),
+                RigidBodyType(Dynamic),
+            ],
+        ),
+        EntityTemplate(
+            components: [
+                InitialTransform(Transform(
+                    position: Vec2(649.0, 568.0),
+                    rotation: 1.57079
+                )),
+                Door(width: 32.0, active: Sensor(
+                    label: "room 2 sensor",
+                    activation: Energy(8.5)
+                )),
+                CollisionShape(Cuboid(half_width: 16.0, half_height: 0.5)),
+                RigidBodyType(Fixed)
+            ],
+        ),
+
+        // room 3
+        EntityTemplate(
+            templates: ["block_wall.EntityTemplate.ron"],
+            components: [
+                InitialTransform(Transform(
+                    position: Vec2(656.0, 544.0),
+                )),
+                RigidBodyType(Fixed)
+            ]
+        ),
+        EntityTemplate(
+            templates: ["line_reflector.EntityTemplate.ron"],
+            components: [
+                InitialTransform(Transform(
+                    position: Vec2(688.0, 544.0),
+                    rotation: -0.78539,
+                )),
+                RigidBodyType(Dynamic),
+                LockAxes(x: false, y: true),
+                LockRotation,
+            ]
+        ),
+        EntityTemplate(
+            templates: ["white_laser.EntityTemplate.ron"],
+            components: [
+                InitialTransform(Transform(
+                    position: Vec2(695.0, 544.0),
+                    rotation: 1.57079,
+                )),
+            ],
+        ),
+        EntityTemplate(
+            components: [
+                Label("room 3 sensor"),
+                InitialTransform(Transform(
+                    position: Vec2(672, 583.0),
+                )),
+                LineSensor(width: 16.0),
+            ],
+        ),
+        EntityTemplate(
+            components: [
+                InitialTransform(Transform(
+                    position: Vec2(697.0, 560.0),
+                    rotation: 1.57079
+                )),
+                Door(width: 16.0, active: Sensor(
+                    label: "room 3 sensor",
+                    activation: Energy(8.5)
+                )),
+                CollisionShape(Cuboid(half_width: 8.0, half_height: 0.5)),
+                RigidBodyType(Fixed)
             ],
         ),
     ]
