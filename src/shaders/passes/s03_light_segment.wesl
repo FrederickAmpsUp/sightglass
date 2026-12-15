@@ -158,8 +158,8 @@ fn cs_main(
         }
         push_vertex(next_pos, color);
        
-        if (albd.w > 0.5) {
-            let id = u32(floor(albd.w));
+        if (albd.w > 0.0) {
+            let id = u32(floor(albd.w*255.0));
             let lambert = abs(dot(rd, norm));
             add_sensor(id, color * lambert);
         }

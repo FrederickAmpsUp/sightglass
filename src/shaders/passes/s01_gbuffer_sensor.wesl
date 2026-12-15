@@ -49,7 +49,7 @@ fn fs_main(in: VertexOutput) -> FragmentOutput {
     var out: FragmentOutput;
 
     out.gb_type = MATERIAL_ABSORBER;
-    out.gb_albd = vec4<f32>(vec3<f32>(0.0), f32(in.sensor_id));
+    out.gb_albd = vec4<f32>(vec3<f32>(0.0), f32(in.sensor_id)/255.0);
     out.gb_norm = vec4<f32>(in.norm, 0.0, 1.0);
 
     return out;
