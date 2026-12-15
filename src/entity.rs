@@ -31,9 +31,11 @@ pub mod components {
         pub width: f32,
     }
 
+    #[derive(Clone)]
     pub struct Door {
         pub width: f32,
         pub active: Condition,
+        pub openness: f32,
     }
 
     pub use crate::assets::ser::{Condition, SensorActivation};

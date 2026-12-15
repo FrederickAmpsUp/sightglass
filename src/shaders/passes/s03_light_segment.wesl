@@ -160,7 +160,8 @@ fn cs_main(
        
         if (albd.w > 0.5) {
             let id = u32(floor(albd.w));
-            add_sensor(id, color);
+            let lambert = abs(dot(rd, norm));
+            add_sensor(id, color * lambert);
         }
         color *= vec4<f32>(albd.rgb, 1.0);
 

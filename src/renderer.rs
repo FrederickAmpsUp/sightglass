@@ -256,6 +256,15 @@ struct GBufferSensorInstanceInput {
 
 #[repr(C)]
 #[derive(Copy, Clone, Default, Pod, Zeroable)]
+struct GBufferDoorInstanceInput {
+    pub position: glam::Vec2,
+    pub rotation: f32,
+    pub width: f32,
+    pub openness: f32,
+}
+
+#[repr(C)]
+#[derive(Copy, Clone, Default, Pod, Zeroable)]
 struct Uniforms {
     pub time: f32,
 
@@ -317,6 +326,7 @@ pub struct Renderer {
 
     gbuffer_sprite_instance_buffer: DynGpuBuffer<GBufferSpriteInstanceInput>,
     gbuffer_sensor_instance_buffer: DynGpuBuffer<GBufferSensorInstanceInput>,
+    gbuffer_door_instance_buffer: DynGpuBuffer<GBufferDoorInstanceInput>,
 
     gbuffer_type: wgpu::Texture,
     gbuffer_albd: wgpu::Texture,
@@ -364,6 +374,7 @@ pub struct Renderer {
     // see render_pipeline.excalidraw
     gbuffer_sprite_pipeline: wgpu::RenderPipeline,
     gbuffer_sensor_pipeline: wgpu::RenderPipeline,
+    gbuffer_door_pipeline: wgpu::RenderPipeline,
     light_segment_pipeline: wgpu::ComputePipeline,
     light_draw_pipeline: wgpu::RenderPipeline,
     light_accum_pipeline: wgpu::RenderPipeline,
@@ -880,6 +891,102 @@ impl Renderer {
             },
             fragment: Some(wgpu::FragmentState {
                 module: &gbuffer_sensor_shader,
+                entry_point: Some("fs_main"),
+                targets: &[
+                    Some(wgpu::ColorTargetState {
+                        // type
+                        format: Self::GBUFFER_TYPE_FORMAT,
+                        blend: None,
+                        write_mask: wgpu::ColorWrites::ALL,
+                    }),
+                    Some(wgpu::ColorTargetState {
+                        // albd
+                        format: Self::GBUFFER_ALBD_FORMAT,
+                        blend: None,
+                        write_mask: wgpu::ColorWrites::ALL,
+                    }),
+                    Some(wgpu::ColorTargetState {
+                        // norm
+                        format: Self::GBUFFER_NORM_FORMAT,
+                        blend: None,
+                        write_mask: wgpu::ColorWrites::ALL,
+                    }),
+                ],
+                compilation_options: wgpu::PipelineCompilationOptions::default(),
+            }),
+            primitive: wgpu::PrimitiveState {
+                topology: wgpu::PrimitiveTopology::LineList,
+                strip_index_format: None,
+                front_face: wgpu::FrontFace::Ccw,
+                cull_mode: Some(wgpu::Face::Back),
+                polygon_mode: wgpu::PolygonMode::Fill,
+                unclipped_depth: false,
+                conservative: false,
+            },
+            depth_stencil: None,
+            multisample: wgpu::MultisampleState {
+                count: 1,
+                mask: !0,
+                alpha_to_coverage_enabled: false,
+            },
+            multiview_mask: None,
+            cache: None,
+        });
+
+        let gbuffer_door_shader = device.create_shader_module(wgpu::ShaderModuleDescriptor {
+            label: Some("gbuffer door"),
+            source: wgpu::ShaderSource::Wgsl(include_wesl!("gbuffer_door").into()),
+        });
+
+        let gbuffer_door_pipeline_layout =
+            device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
+                label: Some("gbuffer door pipeline layout"),
+                bind_group_layouts: &[
+                    Some(&uniform_bind_group_layout),
+                ],
+                immediate_size: 0,
+            });
+
+        let gbuffer_door_pipeline = device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
+            label: Some("gbuffer door pipeline"),
+            layout: Some(&gbuffer_door_pipeline_layout),
+            vertex: wgpu::VertexState {
+                module: &gbuffer_door_shader,
+                entry_point: Some("vs_main"),
+                buffers: &[Some(wgpu::VertexBufferLayout {
+                    array_stride: size_of::<GBufferSensorInstanceInput>() as u64,
+                    step_mode: wgpu::VertexStepMode::Instance,
+                    attributes: &[
+                        wgpu::VertexAttribute {
+                            // position
+                            format: wgpu::VertexFormat::Float32x2,
+                            offset: offset_of!(GBufferDoorInstanceInput, position) as u64,
+                            shader_location: 0,
+                        },
+                        wgpu::VertexAttribute {
+                            // rotation
+                            format: wgpu::VertexFormat::Float32,
+                            offset: offset_of!(GBufferDoorInstanceInput, rotation) as u64,
+                            shader_location: 1,
+                        },
+                        wgpu::VertexAttribute {
+                            // width
+                            format: wgpu::VertexFormat::Float32,
+                            offset: offset_of!(GBufferDoorInstanceInput, width) as u64,
+                            shader_location: 2,
+                        },
+                        wgpu::VertexAttribute {
+                            // openness
+                            format: wgpu::VertexFormat::Float32,
+                            offset: offset_of!(GBufferDoorInstanceInput, openness) as u64,
+                            shader_location: 3
+                        },
+                    ],
+                })],
+                compilation_options: wgpu::PipelineCompilationOptions::default(),
+            },
+            fragment: Some(wgpu::FragmentState {
+                module: &gbuffer_door_shader,
                 entry_point: Some("fs_main"),
                 targets: &[
                     Some(wgpu::ColorTargetState {
@@ -1536,6 +1643,8 @@ impl Renderer {
                 DynGpuBuffer::new(wgpu::BufferUsages::VERTEX | wgpu::BufferUsages::COPY_DST),
             gbuffer_sensor_instance_buffer:
                 DynGpuBuffer::new(wgpu::BufferUsages::VERTEX | wgpu::BufferUsages::COPY_DST),
+            gbuffer_door_instance_buffer:
+                DynGpuBuffer::new(wgpu::BufferUsages::VERTEX | wgpu::BufferUsages::COPY_DST),
 
             gbuffer_type,
             gbuffer_albd,
@@ -1580,6 +1689,7 @@ impl Renderer {
 
             gbuffer_sprite_pipeline,
             gbuffer_sensor_pipeline,
+            gbuffer_door_pipeline,
             light_segment_pipeline,
             light_draw_pipeline,
             light_accum_pipeline,
@@ -1720,6 +1830,17 @@ impl Renderer {
                     .buffer().ok_or(anyhow::anyhow!("no instance buffer"))?
                     .slice(..));
                 gbuffer_pass.draw(0..2, 0..(self.gbuffer_sensor_instance_buffer.size() as u32));
+            }
+            
+            // draw doors
+            if self.gbuffer_door_instance_buffer.size() > 0 {
+                gbuffer_pass.set_pipeline(&self.gbuffer_door_pipeline);
+                gbuffer_pass.set_bind_group(0, &self.uniform_bind_group, &[]);
+                gbuffer_pass.set_vertex_buffer(0,
+                    self.gbuffer_door_instance_buffer
+                    .buffer().ok_or(anyhow::anyhow!("no instance buffer"))?
+                    .slice(..));
+                gbuffer_pass.draw(0..2, 0..(self.gbuffer_door_instance_buffer.size() as u32));
             }
         }
 
@@ -1980,6 +2101,8 @@ impl Renderer {
                     log::error!("error resizing sensor resources: {e}");
                 }
 
+                log::debug!("{}", sensor.id);
+
                 GBufferSensorInstanceInput {
                     position: transform.position,
                     rotation: transform.rotation,
@@ -2004,10 +2127,10 @@ impl Renderer {
             cumulative_norm_weight += weight / total_weight;
 
             let boundary = (
-                cumulative_norm_weight * Self::LIGHT_WORKGROUPS as f32 + rand
+                cumulative_norm_weight * (Self::LIGHT_WORKGROUPS - weights.len() as u64) as f32 + rand
             ).floor() as usize;
 
-            allocations.push(boundary - previous);
+            allocations.push(boundary - previous + 1);
             previous = boundary;
         }
 
@@ -2086,9 +2209,31 @@ impl Renderer {
         Ok(())
     }
 
+    fn update_doors(&mut self, ecs_world: &hecs::World) -> anyhow::Result<()> {
+        use crate::entity::components::Door;
+        let instances: Vec<_> = ecs_world
+            .query::<(Option<&Transform>, &Door)>()
+            .iter()
+            .map(|(transform, door)| {
+                let transform = transform.unwrap_or(&Transform::IDENTITY);
+
+                GBufferDoorInstanceInput {
+                    position: transform.position,
+                    rotation: transform.rotation,
+                    width: door.width,
+                    openness: door.openness,
+                }
+            }).collect();
+
+        self.gbuffer_door_instance_buffer.write_elements(&self.device, &self.queue, 0, &instances)?;
+
+        Ok(())
+    }
+
     pub fn update_entities(&mut self, ecs_world: &hecs::World) -> anyhow::Result<()> {
         self.update_sprites(ecs_world)?;
         self.update_sensors(ecs_world)?;
+        self.update_doors(ecs_world)?;
         self.update_lights(ecs_world)?;
         Ok(())
     }

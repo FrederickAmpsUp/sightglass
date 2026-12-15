@@ -60,7 +60,7 @@ Scene(
         EntityTemplate(
             components: [
                 InitialTransform(Transform(
-                    position: Vec2(576.0, 512.0),
+                    position: Vec2(586.0, 512.0),
                     rotation: 1.57
                 )),
                 Light(Laser, Color(r: 10.0, g: 10.0, b: 10.0)),
@@ -82,13 +82,15 @@ Scene(
         EntityTemplate(
             components: [
                 InitialTransform(Transform(
-                    position: Vec2(548.0, 512.0),
+                    position: Vec2(575.0, 512.0),
                     rotation: 1.57079
                 )),
                 Door(width: 32.0, active: Sensor(
                     label: "sensor",
                     activation: Energy(15.0),
                 )),
+                CollisionShape(Cuboid(half_width: 16.0, half_height: 0.5)),
+                RigidBodyType(Fixed),
             ]
         )
     ]

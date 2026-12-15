@@ -17,6 +17,7 @@ struct VertexOutput {
     @builtin(position) clip_position: vec4<f32>,
 
     @location(1) @interpolate(flat) sensor_id: u32,
+    @location(2) @interpolate(flat) norm: vec2<f32>,
 }
 
 struct FragmentOutput {
@@ -31,12 +32,14 @@ fn vs_main(in: VertexInput) -> VertexOutput {
 
     let x = f32(in.vertex_index) - 0.5;
 
-    let local_pos = x * vec2<f32>(cos(in.rotation), sin(in.rotation)) * in.width;
+    let right = vec2<f32>(cos(in.rotation), sin(in.rotation));
+    let local_pos = x * right * in.width;
 
     let world_pos = local_pos + in.position;
 
     out.clip_position = vec4<f32>((world_pos / 1024.0) * 2.0 - 1.0, 0.0, 1.0);
     out.sensor_id = in.sensor_id;
+    out.norm = vec2<f32>(right.y, -right.x);
 
     return out;
 }
@@ -47,7 +50,7 @@ fn fs_main(in: VertexOutput) -> FragmentOutput {
 
     out.gb_type = MATERIAL_ABSORBER;
     out.gb_albd = vec4<f32>(vec3<f32>(0.0), f32(in.sensor_id));
-    out.gb_norm = vec4<f32>(0.0);
+    out.gb_norm = vec4<f32>(in.norm, 0.0, 1.0);
 
     return out;
 }

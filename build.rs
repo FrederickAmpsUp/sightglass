@@ -18,23 +18,27 @@ fn compile_shaders() {
         "gbuffer_sensor",
     );
     wesl.build_artifact(
-        &"package::passes::s02_light_segment".parse().unwrap(),
+        &"package::passes::s02_gbuffer_door".parse().unwrap(),
+        "gbuffer_door",
+    );
+    wesl.build_artifact(
+        &"package::passes::s03_light_segment".parse().unwrap(),
         "light_segment",
     );
     wesl.build_artifact(
-        &"package::passes::s03_light_draw".parse().unwrap(),
+        &"package::passes::s04_light_draw".parse().unwrap(),
         "light_draw",
     );
     wesl.build_artifact(
-        &"package::passes::s04_light_accum".parse().unwrap(),
+        &"package::passes::s05_light_accum".parse().unwrap(),
         "light_accum",
     );
     wesl.build_artifact(
-        &"package::passes::s05_light_accum_mip".parse().unwrap(),
+        &"package::passes::s06_light_accum_mip".parse().unwrap(),
         "light_accum_mip",
     );
     wesl.build_artifact(
-        &"package::passes::s06_compositor".parse().unwrap(),
+        &"package::passes::s07_compositor".parse().unwrap(),
         "compositor",
     );
 }

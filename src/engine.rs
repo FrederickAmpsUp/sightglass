@@ -55,6 +55,8 @@ impl Engine {
 
     const MU_K: f32 = 100.0;
 
+    const DOOR_OPEN_SPEED: f32 = 5.0;
+
     pub async fn new(window: Arc<Window>) -> anyhow::Result<Self> {
         let asset_manager = AssetManager::new();
 
@@ -63,7 +65,7 @@ impl Engine {
             asset_manager,
             clock: Clock::new(),
             scene: None,
-            scene_filename: Some("test_scene.Scene.ron".to_string()),
+            scene_filename: Some("levels/01_light.Scene.ron".to_string()),
             actions_this_frame: Vec::new(),
             player: Player { inhabited_body: None },
             physics_accumulator: 0.0,
@@ -289,7 +291,7 @@ impl Engine {
                         anyhow::bail!("entity has no sensor");
                     };
 
-                let reading = self.renderer.get_sensor(sensor_id as u64)?;
+                let reading = self.renderer.get_sensor(sensor_id as u64).unwrap_or(Vec4::ZERO);
 
                 Ok(Self::sensor_reading_matches(reading, activation.clone()))
             }
@@ -467,6 +469,46 @@ impl Engine {
         Ok(())
     }
 
+    fn update_doors(&mut self, dt: f32) -> anyhow::Result<()> {
+        use crate::entity::components;
+        let Some(scene) = &mut self.scene else {
+            return Ok(());
+        };
+
+        let entities_conditions: Vec<_> =
+            scene.ecs_world.query::<(hecs::Entity, &components::Door)>()
+            .iter().map(|(entity, door)| {
+                (entity, door.active.clone())
+            }).collect();
+
+        let cond_evals: Vec<_> =
+            entities_conditions.iter()
+            .map(|(_, cond)| {
+                self.evaluate_condition(&cond)
+            }).collect::<Result<_, _>>()?;
+
+        // reacquire scene because it needs to not be borrowed in the block above
+        // and doing this lets the compiler drop it after evaluating entities_conditions
+        let Some(scene) = &mut self.scene else { unreachable!() };
+
+        for ((entity, _), eval) in entities_conditions.into_iter().zip(cond_evals.into_iter()) {
+            let (door, collider) =
+                scene.ecs_world.query_one_mut::<(&mut components::Door, Option<&ColliderHandle>)>(entity)?;
+
+            // clearest naming ever
+            if let Some(collider) = collider {
+                if let Some(collider) = scene.physics_world.colliders.get_mut(*collider) {
+                    collider.set_enabled(!eval);
+                }
+            }
+
+            let target_openness = if eval { 1.0 } else { 0.0 };
+            door.openness += (target_openness - door.openness) * (1.0 - (-Self::DOOR_OPEN_SPEED * dt).exp());
+        }
+
+        Ok(())
+    }
+
     fn end_frame(&mut self) -> anyhow::Result<()> {
         self.mouse.end_frame();
         self.keyboard.end_frame();
@@ -492,10 +534,7 @@ impl Engine {
         self.update_viewport()?;
         self.renderer.set_time(time);
 
-        log::info!("{}", self.evaluate_condition(&crate::entity::components::Condition::Sensor {
-            label: "sensor".to_string(),
-            activation: crate::entity::components::SensorActivation::Energy(45.0)
-        }).unwrap_or(false));
+        self.update_doors(dt)?;
 
         self.end_frame()?;
         
@@ -664,7 +703,8 @@ impl Engine {
             Door { width, active } => {
                 ecs_world.insert_one(entity, components::Door {
                     width: *width,
-                    active: active.clone()
+                    active: active.clone(),
+                    openness: 0.0,
                 })?;
             }
 

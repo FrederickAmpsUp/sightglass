@@ -1,0 +1,9 @@
+EntityTemplate(
+    components: [
+        Label("circle absorber EntityTemplate"),
+        Sprite(
+            filename: "circle_absorber.ase"
+        ),
+        CollisionShape(Ball(radius: 8.0)),
+    ]
+)
