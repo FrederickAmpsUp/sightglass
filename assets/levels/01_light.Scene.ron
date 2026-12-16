@@ -151,7 +151,7 @@ Scene(
             templates: ["block_reflector.EntityTemplate.ron"],
             components: [
                 InitialTransform(Transform(
-                    position: Vec2(624.0, 568.0),
+                    position: Vec2(624.0, 548.0),
                 )),
                 RigidBodyType(Dynamic),
             ],

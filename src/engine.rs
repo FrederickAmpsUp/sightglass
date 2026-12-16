@@ -47,6 +47,9 @@ pub struct Engine {
 
     pub sensor_count: u32,
 
+    pub egui_state: egui_winit::State,
+    pub egui_viewport_info: egui::ViewportInfo,
+
     pub window: Arc<Window>,
 }
 
@@ -60,8 +63,17 @@ impl Engine {
     pub async fn new(window: Arc<Window>) -> anyhow::Result<Self> {
         let asset_manager = AssetManager::new();
 
+        let egui_ctx = egui::Context::default();
+        egui_ctx.set_zoom_factor(0.8);
+        let egui_state = egui_winit::State::new(
+            egui_ctx, egui::ViewportId::ROOT,
+            &window.clone(), Some(1.0),
+            Some(winit::window::Theme::Dark),
+            Some(2048)
+        );
+
         Ok(Self {
-            renderer: Renderer::new(window.clone()).await?,
+            renderer: Renderer::new(window.clone(), egui_state.egui_ctx().clone()).await?,
             asset_manager,
             clock: Clock::new(),
             scene: None,
@@ -76,6 +88,10 @@ impl Engine {
             mouse: MouseState::default(),
             keyboard: KeyboardState::new(),
             sensor_count: 0,
+
+            egui_state,
+            egui_viewport_info: egui::ViewportInfo::default(),
+
             window,
         })
     }
@@ -509,6 +525,35 @@ impl Engine {
         Ok(())
     }
 
+    fn ui_performance(&mut self, ctx: &mut egui::Ui) {
+        egui::Window::new("Performance")
+            .frame(
+                egui::Frame::window(&ctx.style())
+                    .inner_margin(egui::Margin::same(6))
+                    .corner_radius(4)
+            )
+            .resizable(false)
+            .collapsible(false)
+            .show(ctx, |ui| {
+                ui.set_min_width(0.0);
+                ui.label(format!("{:.1} FPS", 1.0 / ctx.input(|i| i.stable_dt)));
+            });
+    }
+
+    fn build_ui(&mut self) -> anyhow::Result<egui::FullOutput> {
+        egui_winit::update_viewport_info(&mut self.egui_viewport_info, self.egui_state.egui_ctx(), &self.window, false);
+        let mut new_input = self.egui_state.take_egui_input(&self.window);
+        new_input.viewports.insert(egui::ViewportId::ROOT, self.egui_viewport_info.clone());
+
+        let output = self.egui_state.egui_ctx().clone().run_ui(new_input, |ctx| {
+            self.ui_performance(ctx);
+        });
+
+        self.egui_state.handle_platform_output(&self.window, output.platform_output.clone());
+
+        Ok(output)
+    }
+
     fn end_frame(&mut self) -> anyhow::Result<()> {
         self.mouse.end_frame();
         self.keyboard.end_frame();
@@ -536,13 +581,9 @@ impl Engine {
 
         self.update_doors(dt)?;
 
+        self.renderer.egui_output = Some(self.build_ui()?);
+
         self.end_frame()?;
-        
-        log::debug!(
-            "dt: {:.4} ({:.1} FPS)",
-            dt,
-            1.0 / dt
-        );
 
         Ok(())
     }

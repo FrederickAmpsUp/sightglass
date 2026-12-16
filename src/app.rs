@@ -102,6 +102,10 @@ impl ApplicationHandler<Engine> for App {
             None => return,
         };
 
+        if engine.egui_state.on_window_event(&engine.window, &event).consumed {
+            return;
+        }
+
         match event {
             WindowEvent::CloseRequested => event_loop.exit(),
             WindowEvent::Resized(size) => engine.resize(size.width, size.height),

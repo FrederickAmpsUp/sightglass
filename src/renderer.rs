@@ -381,6 +381,10 @@ pub struct Renderer {
     light_accum_mip_pipeline: wgpu::ComputePipeline,
     compositor_pipeline: wgpu::RenderPipeline,
 
+    egui_ctx: egui::Context,
+    egui_renderer: egui_wgpu::Renderer,
+    pub egui_output: Option<egui::FullOutput>,
+
     random_seed: u32
 }
 
@@ -443,7 +447,7 @@ impl Renderer {
         Self::create_world_buffer_with_usages(device, format, wgpu::TextureUsages::empty())
     }
 
-    pub async fn new(window: Arc<Window>) -> anyhow::Result<Self> {
+    pub async fn new(window: Arc<Window>, egui_ctx: egui::Context) -> anyhow::Result<Self> {
         let size = window.inner_size();
 
         let instance = wgpu::Instance::new(wgpu::InstanceDescriptor {
@@ -1619,6 +1623,10 @@ impl Renderer {
             cache: None,
         });
 
+        let egui_renderer = egui_wgpu::Renderer::new(&device, surface_config.format, egui_wgpu::RendererOptions {
+            ..Default::default()
+        });
+
         Ok(Self {
             surface,
             surface_config,
@@ -1695,6 +1703,10 @@ impl Renderer {
             light_accum_pipeline,
             light_accum_mip_pipeline,
             compositor_pipeline,
+
+            egui_ctx,
+            egui_renderer,
+            egui_output: None,
 
             random_seed: 67
         })
@@ -2009,7 +2021,65 @@ impl Renderer {
             compositor_pass.set_bind_group(3, &self.sensor_bind_group, &[]);
             compositor_pass.draw(0..4, 0..1);
         }
+        
+        if let Some(mut egui_output) = self.egui_output.take() {
+            let paint_jobs = self.egui_ctx.tessellate(
+                egui_output.shapes, egui_output.pixels_per_point);
 
+            for (id, deltas) in &egui_output.textures_delta.set {
+                for delta in deltas {
+                    self.egui_renderer.update_texture(
+                        &self.device,
+                        &self.queue,
+                        *id,
+                        delta,
+                    );
+                }
+            }
+
+            let screen_descriptor = egui_wgpu::ScreenDescriptor {
+                size_in_pixels: [
+                    self.surface_config.width, self.surface_config.height,
+                ],
+                pixels_per_point: egui_output.pixels_per_point
+            };
+
+            self.egui_renderer.update_buffers(
+                &self.device, &self.queue,
+                &mut encoder, &paint_jobs,
+                &screen_descriptor);
+
+            let egui_pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
+                label: Some("egui render pass"),
+                color_attachments: &[Some(
+                    wgpu::RenderPassColorAttachment {
+                        view: &output_view,
+                        resolve_target: None,
+                        ops: wgpu::Operations {
+                            load: wgpu::LoadOp::Load,
+                            store: wgpu::StoreOp::Store,
+                        },
+                        depth_slice: None,
+                    },
+                )],
+                depth_stencil_attachment: None,
+                multiview_mask: None,
+                timestamp_writes: None,
+                occlusion_query_set: None,
+            });
+
+            self.egui_renderer.render(
+                &mut egui_pass.forget_lifetime(),
+                &paint_jobs, &screen_descriptor
+            );
+
+            for id in &egui_output.textures_delta.free {
+                self.egui_renderer.free_texture(id);
+            }
+
+            egui_output.textures_delta.clear();
+        }
+        
         self.queue.submit(std::iter::once(encoder.finish()));
         self.queue.present(output);
 
