@@ -17,13 +17,13 @@ pub mod ser {
     use serde::{Deserialize, Serialize};
     use std::sync::Arc;
 
-    #[derive(Serialize, Deserialize, Default)]
+    #[derive(Serialize, Deserialize, Clone, Default)]
     #[serde(default)]
     pub struct Scene {
         pub entities: Vec<EntityTemplate>,
     }
 
-    #[derive(Serialize, Deserialize)]
+    #[derive(Serialize, Deserialize, Clone)]
     pub enum EntityTemplate {
         EntityTemplate {
             #[serde(default)]
@@ -83,7 +83,7 @@ pub mod ser {
     pub enum SensorActivation {
         Energy(f32),
         Color {
-            color: Vec3,
+            color: Color,
             energy: f32
         }
     }
