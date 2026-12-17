@@ -2193,13 +2193,18 @@ impl Renderer {
         let mut previous = 0;
 
         let mut allocations = Vec::with_capacity(weights.len());
-        
-        for &weight in weights {
+
+        let distributable = (Self::LIGHT_WORKGROUPS - weights.len() as u64) as usize;
+
+        for (i, &weight) in weights.iter().enumerate() {
             cumulative_norm_weight += weight / total_weight;
 
-            let boundary = (
-                cumulative_norm_weight * (Self::LIGHT_WORKGROUPS - weights.len() as u64) as f32 + rand
-            ).floor() as usize;
+            let boundary = if i == weights.len() - 1 {
+                distributable
+            } else {
+                (cumulative_norm_weight * distributable as f32 + rand)
+                    .floor() as usize
+            };
 
             allocations.push(boundary - previous + 1);
             previous = boundary;
