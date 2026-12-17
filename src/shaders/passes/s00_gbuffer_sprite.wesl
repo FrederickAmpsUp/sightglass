@@ -132,7 +132,7 @@ fn fs_main(in: VertexOutput) -> FragmentOutput {
     }
 
     out.gb_type = sprite.s_type;
-    out.gb_albd = vec4<f32>(sprite.s_albd.rgb, f32(in.sensor_id));
+    out.gb_albd = vec4<f32>(sprite.s_albd.rgb, f32(in.sensor_id)/255.0);
     // rotate the normals
     out.gb_norm = vec4<f32>(normalize(rotate2d(-in.rotation) * (sprite.s_norm.xy * 2.0 - 1.0)) * 0.5 + 0.5, sprite.s_norm.z, 0.0);
 

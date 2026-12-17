@@ -163,13 +163,16 @@ impl BufferReadbackManager {
         let Some(slot) = self.staging_buffers.iter_mut()
             .find(|slot| matches!(slot.0, BufferReadbackState::Ready))
         else {
+            log::warn!("no ready buffer");
             return false;
         };
 
         if dst.len() * size_of::<T>() > self.size as usize {
+            log::warn!("requested too much data");
             return false;
         }
         if slot.1.size() < self.size {
+            log::warn!("buffer size stale");
             return false
         }
 
@@ -180,10 +183,12 @@ impl BufferReadbackManager {
                     dst[i] = t;
                     true
                 } else {
+                    log::warn!("bytemuck conversion failed");
                     false
                 }
             })
         } else {
+            log::warn!("get mapped range failed");
             false
         };
 

@@ -87,7 +87,7 @@ impl Engine {
                     Some("levels/01_light.Scene.ron".to_string())
                 },
             actions_this_frame: Vec::new(),
-            player: Player { inhabited_body: None },
+            player: Player::new(),
             physics_accumulator: 0.0,
             viewport: Viewport {
                 center: Vec2::new(512.0, 512.0),
@@ -243,23 +243,54 @@ impl Engine {
         Ok(())
     }
 
+    fn inhabit(&mut self, entity: hecs::Entity) {
+        use crate::entity::components::{SpriteSensor, LineSensor};
+
+        let Some(scene) = &self.scene else {
+            return;
+        };
+
+        let mut query = scene.ecs_world.query_one::<(
+            &RigidBodyHandle,
+            Option<&SpriteSensor>,
+            Option<&LineSensor>
+            )>(entity);
+
+        let Ok((body, sprite_sensor, line_sensor)) =
+            query.get() else {
+            log::warn!("tried to inhabit entity with no body");
+            return;
+        };
+
+        let mut total_light = Vec3::ZERO;
+
+        if let Some(sensor) = sprite_sensor {
+            if let Ok(light) = self.renderer.get_sensor(sensor.id as u64) {
+                total_light += light.xyz();
+            }
+        }
+        
+        if let Some(sensor) = line_sensor {
+            if let Ok(light) = self.renderer.get_sensor(sensor.id as u64) {
+                total_light += light.xyz();
+            }
+        }
+
+        let total_energy = total_light.dot(Vec3::ONE);
+
+        if (sprite_sensor.is_none() && line_sensor.is_none()) || total_energy >= Player::INHABIT_LIGHT_THRESHOLD {
+            self.player.inhabited_object = Some((entity, *body));
+        }
+    }
+
     fn do_action(
         &mut self,
         action: &Action,
     ) -> anyhow::Result<()> {
-
-        let Some(scene) = &self.scene else {
-            return Ok(());
-        };
-
         match action {
             Action::Inhabit(entity_handle) => {
                 let Some(entity) = self.resolve_handle(entity_handle) else { return Ok(()); };
-                if let Ok(body) = scene.ecs_world.get::<&RigidBodyHandle>(entity) {
-                    self.player.inhabited_body = Some(*body);
-                } else {
-                    log::warn!("entity with Inhabit has no RigidBody");
-                }
+                self.inhabit(entity);
             },
             Action::LoadScene { filename } => {
                 self.scene_filename = Some(filename.clone());
@@ -489,7 +520,7 @@ impl Engine {
     }
 
     fn update_viewport(&mut self) -> anyhow::Result<()> {
-        if let Some(scene) = &self.scene && let Some(body) = &self.player.inhabited_body {
+        if let Some(scene) = &self.scene && let Some((_, body)) = &self.player.inhabited_object {
             self.viewport.center = scene.physics_world.bodies.get(body.clone()).ok_or(anyhow::anyhow!("cannot find rigidbody"))?.translation();
         }
 
@@ -842,7 +873,7 @@ impl Engine {
             physics_world: PhysicsWorld::new(),
         });
 
-        self.player = Player { inhabited_body: None };
+        self.player = Player::new();
         self.viewport = Viewport {
             center: Vec2::new(512.0, 512.0),
             width: 256.0, // might store default viewport in scene

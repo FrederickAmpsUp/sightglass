@@ -76,7 +76,7 @@ fn fs_main(in: VertexOutput) -> FragmentOutput {
         col *= gbuffer_sample.gb_albd.rgb * 0.75;
     }
 
-    if (gbuffer_sample.gb_albd.w > 0.0 && gbuffer_sample.gb_type == MATERIAL_ABSORBER) {
+    if (gbuffer_sample.gb_albd.w > (1.0/256.0)){// && gbuffer_sample.gb_type == MATERIAL_ABSORBER) {
         let sensor_id = u32(floor(gbuffer_sample.gb_albd.w*255.0));
         col += sensors[sensor_id].rgb;
     }
