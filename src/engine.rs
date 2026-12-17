@@ -50,6 +50,9 @@ pub struct Engine {
     pub egui_state: egui_winit::State,
     pub egui_viewport_info: egui::ViewportInfo,
 
+    #[cfg(feature = "editor")]
+    pub editor_state: crate::editor::EditorState,
+
     pub window: Arc<Window>,
 }
 
@@ -74,10 +77,15 @@ impl Engine {
 
         Ok(Self {
             renderer: Renderer::new(window.clone(), egui_state.egui_ctx().clone()).await?,
-            asset_manager,
+            asset_manager: asset_manager.clone(),
             clock: Clock::new(),
             scene: None,
-            scene_filename: Some("levels/01_light.Scene.ron".to_string()),
+            scene_filename:
+                if cfg!(feature = "editor") {
+                    None
+                } else {
+                    Some("levels/01_light.Scene.ron".to_string())
+                },
             actions_this_frame: Vec::new(),
             player: Player { inhabited_body: None },
             physics_accumulator: 0.0,
@@ -91,6 +99,9 @@ impl Engine {
 
             egui_state,
             egui_viewport_info: egui::ViewportInfo::default(),
+
+            #[cfg(feature = "editor")]
+            editor_state: crate::editor::EditorState::new(asset_manager),
 
             window,
         })
@@ -151,7 +162,7 @@ impl Engine {
 
     fn try_load_scene(&mut self) -> anyhow::Result<()> {
         if let Some(filename) = &self.scene_filename {
-            if let Some(scene_template) = self.asset_manager.try_load(&filename) {
+            if let Some(scene_template) = self.asset_manager.try_load(&filename, true) {
                 self.load_scene_from_template(&scene_template)?;
                 self.scene_filename = None;
             }
@@ -215,7 +226,7 @@ impl Engine {
                 // the file has loaded
                 if let Some(sprite_file) = self
                     .asset_manager
-                    .try_load::<aseprite::AsepriteFile>(filename)
+                    .try_load::<aseprite::AsepriteFile>(filename, true)
                 {
                     let id = self.renderer.sprite_atlas.sprite(
                         Some(filename),
@@ -547,6 +558,8 @@ impl Engine {
 
         let output = self.egui_state.egui_ctx().clone().run_ui(new_input, |ctx| {
             self.ui_performance(ctx);
+            #[cfg(feature = "editor")]
+            self.editor_state.build_ui(ctx);
         });
 
         self.egui_state.handle_platform_output(&self.window, output.platform_output.clone());
@@ -582,6 +595,9 @@ impl Engine {
         self.update_doors(dt)?;
 
         self.renderer.egui_output = Some(self.build_ui()?);
+
+        #[cfg(feature = "editor")]
+        crate::editor::EditorState::update(self)?;
 
         self.end_frame()?;
 
@@ -647,7 +663,7 @@ impl Engine {
             Sprite { filename } => {
                 // start loading the file
                 self.asset_manager
-                    .try_load::<aseprite::AsepriteFile>(filename);
+                    .try_load::<aseprite::AsepriteFile>(filename, true);
                 ecs_world.insert_one(
                     entity,
                     components::SpriteLoading {
@@ -662,7 +678,10 @@ impl Engine {
             }
             RigidBodyType(body_type) => {
                 Self::ensure_component::<RigidBodyBuilder>(ecs_world, entity)?.body_type =
-                    body_type.clone();
+                    match body_type {
+                        ser::BodyType::Fixed => rapier2d::prelude::RigidBodyType::Fixed,
+                        ser::BodyType::Dynamic => rapier2d::prelude::RigidBodyType::Dynamic,
+                    }
             }
             LockAxes { x, y } => {
                 let mut component = Self::ensure_component::<RigidBodyBuilder>(ecs_world, entity)?;
@@ -698,7 +717,7 @@ impl Engine {
                     ser::Action::LoadScene { filename } => {
                         // start scene load
                         let _: Option<Arc<crate::assets::ser::Scene>> =
-                            self.asset_manager.try_load(filename);
+                            self.asset_manager.try_load(filename, true);
                         Action::LoadScene {
                             filename: filename.clone(),
                         }
@@ -792,7 +811,7 @@ impl Engine {
                 Ok(vec![entity])
             }
             EntityTemplate::EntityArrayTemplate { entity: array_template, count, offset } => {
-                let mut out_entities = Vec::new();
+                let mut out_entities = Vec::with_capacity(*count as usize);
                 if *count == 0 {
                     return Ok(out_entities);
                 }
@@ -840,6 +859,7 @@ impl Engine {
             all_actions.append(&mut actions.0.clone());
         }
         self.actions_this_frame.append(&mut all_actions);
+        self.renderer.clear_light_map();
 
         Ok(())
     }

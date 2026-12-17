@@ -169,6 +169,9 @@ impl BufferReadbackManager {
         if dst.len() * size_of::<T>() > self.size as usize {
             return false;
         }
+        if slot.1.size() < self.size {
+            return false
+        }
 
         let success = if let Ok(view) = slot.1.get_mapped_range(..(dst.len() * size_of::<T>()) as u64) {
             let size_t = size_of::<T>();
@@ -2336,5 +2339,9 @@ impl Renderer {
         self.random_seed ^= self.random_seed >> 16;
 
         (self.random_seed >> 8) as f32 * (1.0 / 16_777_216.0)
+    }
+
+    pub fn clear_light_map(&mut self) {
+        self.clear_light_map_accum = true;
     }
 }

@@ -12,9 +12,12 @@ use winit::platform::web::EventLoopExtWebSys;
 mod app;
 mod assets;
 mod clock;
+#[cfg(feature = "editor")]
+mod editor;
 mod engine;
 mod entity;
 mod future;
+mod gui;
 mod keyboard;
 mod mouse;
 mod player;

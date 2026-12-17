@@ -15,6 +15,7 @@ crate-type = ["cdylib", "rlib"]
 [target.'cfg(not(target_arch = "wasm32"))'.dependencies]
 smol = "2.0.2"
 egui-winit = { version = "0.38.1", default-features = true }
+egui-file-dialog = { version = "0.17.0", optional = true }
 
 [target.'cfg(target_arch = "wasm32")'.dependencies]
 console_error_panic_hook = "0.1.6"
@@ -38,6 +39,7 @@ bytemuck = "1.25.2"
 clap = { version = "4.3.14", features = ["derive"] }
 egui = { version = "0.38.1", features = ["default_fonts"] }
 egui-wgpu = "0.38.1"
+egui_drag_value_expr = "0.1.1"
 env_logger = "0.11.12"
 etagere = "0.3.0"
 futures = "0.3.34"
@@ -45,13 +47,18 @@ glam = { version = "0.33", features = ["serde", "bytemuck"] }
 hecs = "0.11.2"
 log = "0.4.35"
 rapier2d = { version = "0.36.1", features = ["serde-serialize"] }
+rhai = "1.27.0"
 ron = "0.12.3"
 serde = { version = "1.0.229", features = ["derive"] }
+strum = { version = "0.28.0", features = ["derive"] }
 web-time = "1.1.0"
 wesl = "0.4.2"
 wgpu = "30.0.2"
 winit = "0.30.13"
 
+[features]
+default = []
+editor = ["dep:egui-file-dialog"]
 
 [build-dependencies]
 copy_to_output = "2.2.0"

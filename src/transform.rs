@@ -23,3 +23,19 @@ impl Transform {
         self.rotation += other.rotation;
     }
 }
+
+impl crate::gui::Gui for Transform {
+    fn ui(&mut self, ui: &mut egui::Ui) {
+        egui::Grid::new("Transform grid")
+            .show(ui, |ui| {
+            ui.label("Position");
+            self.position.ui(ui);
+            ui.end_row();
+            ui.label("Rotation");
+            ui.add(crate::gui::DragValueExpr::from_drag_value(
+                egui::DragValue::new(&mut self.rotation)
+                .range(-std::f32::consts::TAU..=std::f32::consts::TAU)
+                .speed(0.1), None));
+        });
+    }
+}
