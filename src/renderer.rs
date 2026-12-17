@@ -388,6 +388,7 @@ pub struct Renderer {
     egui_renderer: egui_wgpu::Renderer,
     pub egui_output: Option<egui::FullOutput>,
 
+
     random_seed: u32
 }
 
@@ -1734,23 +1735,43 @@ impl Renderer {
             self.upload_uniforms();
         }
 
-        let output = match self.surface.get_current_texture() {
-            wgpu::CurrentSurfaceTexture::Success(surface_texture) => surface_texture,
-            wgpu::CurrentSurfaceTexture::Suboptimal(surface_texture) => surface_texture,
+        let Some(output) = (match self.surface.get_current_texture() {
+            wgpu::CurrentSurfaceTexture::Success(surface_texture) => Some(surface_texture),
+            wgpu::CurrentSurfaceTexture::Suboptimal(surface_texture) => Some(surface_texture),
             wgpu::CurrentSurfaceTexture::Timeout
             | wgpu::CurrentSurfaceTexture::Occluded
             | wgpu::CurrentSurfaceTexture::Validation => {
-                // Skip this frame
-                return Ok(());
+                None
             }
             wgpu::CurrentSurfaceTexture::Outdated => {
                 self.surface.configure(&self.device, &self.surface_config);
-                return Ok(());
+                None
             }
             wgpu::CurrentSurfaceTexture::Lost => {
                 // where did it go
                 anyhow::bail!("Lost surface/device");
             }
+        }) else {
+            if let Some(mut egui_output) = self.egui_output.take() {
+                for (id, deltas) in &egui_output.textures_delta.set {
+                    for delta in deltas {
+                        self.egui_renderer.update_texture(
+                            &self.device,
+                            &self.queue,
+                            *id,
+                            delta,
+                        );
+                    }
+                }
+
+                for id in &egui_output.textures_delta.free {
+                    self.egui_renderer.free_texture(id);
+                }
+
+                egui_output.textures_delta.clear();
+            }
+
+            return Ok(());
         };
 
         let frame_buffer_view = self
