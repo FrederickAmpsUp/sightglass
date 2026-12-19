@@ -39,7 +39,6 @@ bytemuck = "1.25.2"
 clap = { version = "4.3.14", features = ["derive"] }
 egui = { version = "0.38.1", features = ["default_fonts"] }
 egui-wgpu = "0.38.1"
-egui_drag_value_expr = "0.1.1"
 env_logger = "0.11.12"
 etagere = "0.3.0"
 futures = "0.3.34"

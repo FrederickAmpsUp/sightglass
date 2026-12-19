@@ -628,7 +628,7 @@ impl Engine {
         self.renderer.egui_output = Some(self.build_ui()?);
 
         #[cfg(feature = "editor")]
-        crate::editor::EditorState::update(self)?;
+        crate::editor::EditorState::update(self, dt)?;
 
         self.end_frame()?;
 

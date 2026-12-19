@@ -974,29 +974,12 @@ checksum = "92773504d58c093f6de2459af4af33faa518c13451eb8f2b5698ed3d36e7c813"
 
 [[package]]
 name = "ecolor"
-version = "0.27.2"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "20930a432bbd57a6d55e07976089708d4893f3d556cf42a0d79e9e321fa73b10"
-
-[[package]]
-name = "ecolor"
 version = "0.38.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "ad0cd7b06ea90f9f9dc0170e86e3965fbef8361954f934dd1eefb0d966e75da5"
 dependencies = [
  "bytemuck",
- "emath 0.38.1",
-]
-
-[[package]]
-name = "egui"
-version = "0.27.2"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "584c5d1bf9a67b25778a3323af222dbe1a1feb532190e103901187f92c7fe29a"
-dependencies = [
- "ahash",
- "epaint 0.27.2",
- "nohash-hasher",
+ "emath",
 ]
 
 [[package]]
@@ -1008,8 +991,8 @@ dependencies = [
  "accesskit",
  "ahash",
  "bitflags 2.13.2",
- "emath 0.38.1",
- "epaint 0.38.1",
+ "emath",
+ "epaint",
  "itertools",
  "log",
  "nohash-hasher",
@@ -1026,7 +1009,7 @@ checksum = "ad4aad4f5e432e892c85af27d7aa5a04867748cc3ff9873af2a9052ef7cfce71"
 dependencies = [
  "directories",
  "dunce",
- "egui 0.38.1",
+ "egui",
  "serde",
  "sysinfo",
 ]
@@ -1040,7 +1023,7 @@ dependencies = [
  "ahash",
  "bytemuck",
  "document-features",
- "epaint 0.38.1",
+ "epaint",
  "log",
  "profiling",
  "thiserror 2.0.21",
@@ -1058,7 +1041,7 @@ dependencies = [
  "arboard",
  "block2 0.6.2",
  "bytemuck",
- "egui 0.38.1",
+ "egui",
  "log",
  "objc2 0.6.5",
  "objc2-app-kit 0.3.2",
@@ -1074,26 +1057,10 @@ dependencies = [
 ]
 
 [[package]]
-name = "egui_drag_value_expr"
-version = "0.1.1"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "c39970a0cdd8fc2cf614988d5ea2843e00696edbe1296c343be0d6918270ddae"
-dependencies = [
- "egui 0.27.2",
- "rhai",
-]
-
-[[package]]
 name = "either"
 version = "1.19.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "0e9c71c2167ca323c882b99918929403426e2373ea17242ff5653e0d5e1058be"
-
-[[package]]
-name = "emath"
-version = "0.27.2"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "e4c3a552cfca14630702449d35f41c84a0d15963273771c6059175a803620f3f"
 
 [[package]]
 name = "emath"
@@ -1138,28 +1105,14 @@ dependencies = [
 
 [[package]]
 name = "epaint"
-version = "0.27.2"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "b381f8b149657a4acf837095351839f32cd5c4aec1817fc4df84e18d76334176"
-dependencies = [
- "ab_glyph",
- "ahash",
- "ecolor 0.27.2",
- "emath 0.27.2",
- "nohash-hasher",
- "parking_lot",
-]
-
-[[package]]
-name = "epaint"
 version = "0.38.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "7e3c896059bf64a121101c8f6c2f45d067f95a8856e197f31a1b362c3e7380ba"
 dependencies = [
  "ahash",
  "bytemuck",
- "ecolor 0.38.1",
- "emath 0.38.1",
+ "ecolor",
+ "emath",
  "epaint_default_fonts",
  "font-types",
  "harfrust",
@@ -3560,11 +3513,10 @@ dependencies = [
  "console_error_panic_hook",
  "console_log",
  "copy_to_output",
- "egui 0.38.1",
+ "egui",
  "egui-file-dialog",
  "egui-wgpu",
  "egui-winit",
- "egui_drag_value_expr",
  "env_logger",
  "etagere",
  "futures",

@@ -1,8 +1,10 @@
 use std::{path::PathBuf, sync::{Mutex, Arc}};
 
-use crate::{assets::{ser::Scene, AssetManager}, gui::Gui};
+use crate::{assets::{ser::Scene, AssetManager}, gui::{Gui, DragValueExpr}};
 use egui_file_dialog::FileDialog;
 use async_channel::{Sender, Receiver};
+use glam::Vec2;
+use winit::keyboard::KeyCode;
 
 pub struct EditorState {
     pub scene: Arc<Mutex<Option<Scene>>>,
@@ -14,6 +16,10 @@ pub struct EditorState {
 
     load_dialog: FileDialog,
     save_dialog: FileDialog,
+
+    viewport: crate::viewport::Viewport,
+    viewport_speed: f32,
+    viewport_move: bool,
 
     live: bool,
 }
@@ -28,6 +34,9 @@ impl EditorState {
             scene_tx, scene_rx,
             load_dialog: FileDialog::new(),
             save_dialog: FileDialog::new(),
+            viewport: crate::viewport::Viewport { center: Vec2::new(512.0, 512.0), width: 256.0 },
+            viewport_speed: 16.0,
+            viewport_move: true,
             live: false,
         }
     }
@@ -123,6 +132,29 @@ impl EditorState {
                             ui.end_row();
 
                             ui.checkbox(&mut self.live, "Live mode");
+
+                            ui.end_row();
+                            ui.label("Viewport");
+                            ui.end_row();
+                            ui.label("Center");
+                            self.viewport.center.ui(ui);
+                            ui.end_row();
+                            ui.add(DragValueExpr::from_drag_value(
+                                egui::DragValue::new(&mut self.viewport.width)
+                                .speed(1.0)
+                                .range(1.0..=1024.0)
+                                .prefix("Width ")
+                                .suffix("px"),
+                                None));
+                            ui.add(DragValueExpr::from_drag_value(
+                                egui::DragValue::new(&mut self.viewport_speed)
+                                .speed(1.0)
+                                .range(1.0..=1024.0)
+                                .prefix("Speed ")
+                                .suffix("px/s"),
+                                None));
+                            ui.end_row();
+                            ui.checkbox(&mut self.viewport_move, "Move with WASD");
                         });
                     ui.separator();
                     egui::ScrollArea::vertical()
@@ -135,7 +167,14 @@ impl EditorState {
         });
     }
 
-    pub fn update(engine: &mut crate::engine::Engine) -> anyhow::Result<()> {
+    pub fn update(engine: &mut crate::engine::Engine, dt: f32) -> anyhow::Result<()> {
+        let lf = engine.keyboard.is_pressed(KeyCode::KeyA);
+        let rt = engine.keyboard.is_pressed(KeyCode::KeyD);
+        let dn = engine.keyboard.is_pressed(KeyCode::KeyS);
+        let up = engine.keyboard.is_pressed(KeyCode::KeyW);
+
+
+
         let self_ = &mut engine.editor_state;
         if self_.live {
             self_.rebuild();
@@ -144,6 +183,16 @@ impl EditorState {
         if let Ok(built_scene) = self_.scene_rx.try_recv() {
             engine.load_scene_from_template(&built_scene)?;
         }
+
+        let self_ = &mut engine.editor_state;
+        let dx = (f32::from(rt) - f32::from(lf)) * self_.viewport_speed * dt;
+        let dy = (f32::from(up) - f32::from(dn)) * self_.viewport_speed * dt;
+
+        if self_.viewport_move {
+            self_.viewport.center += Vec2::new(dx, dy);
+        }
+
+        engine.viewport = self_.viewport;
 
         Ok(())
     }
