@@ -1,3 +1,7 @@
+// SPDX-FileCopyrightText: 2026 Frederick Ziola
+//
+// SPDX-License-Identifier: GPL-3.0-only
+
 use std::{path::PathBuf, sync::{Mutex, Arc}};
 
 use crate::{assets::{ser::Scene, AssetManager}, gui::{Gui, DragValueExpr}};
