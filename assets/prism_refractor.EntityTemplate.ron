@@ -4,6 +4,6 @@ EntityTemplate(
         Sprite(
             filename: "prism_refractor.ase"
         ),
-        CollisionShape(Ball(radius: 8.0)) // might improve
+        CollisionShape(Cuboid(half_width: 8.0, half_height: 8.0)) // might improve
     ]
 )
