@@ -4,5 +4,6 @@ EntityTemplate(
         Sprite(filename: "flashpoint.ase"),
         CollisionShape(Cuboid(half_width: 8.0, half_height: 8.0)),
         RigidBodyType(Fixed),
+        SpriteSensor
     ]
 )
