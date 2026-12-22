@@ -8,7 +8,7 @@ use glam::Vec4Swizzles;
 use winit::{keyboard::KeyCode, window::Window};
 
 use crate::{
-    assets::AssetManager, clock::Clock, keyboard::KeyboardState, mouse::MouseState, player::Player, renderer::Renderer, scene::Scene, transform::Transform, viewport::Viewport,
+    assets::{ser::LevelSet, AssetManager}, clock::Clock, keyboard::KeyboardState, mouse::MouseState, player::Player, renderer::Renderer, scene::Scene, transform::Transform, viewport::Viewport,
 };
 
 use rapier2d::prelude::*;
@@ -23,6 +23,7 @@ pub enum EntityHandle {
 pub enum Action {
     Inhabit(EntityHandle),
     LoadScene { filename: String },
+    NextLevel
 }
 
 pub struct Engine {
@@ -30,6 +31,10 @@ pub struct Engine {
     pub asset_manager: AssetManager,
 
     pub clock: Clock,
+
+    pub level_set: Option<LevelSet>,
+    pub level_set_filename: Option<String>,
+    pub current_level: Option<String>,
 
     pub scene: Option<Scene>,
     pub scene_filename: Option<String>,
@@ -81,13 +86,11 @@ impl Engine {
             renderer: Renderer::new(window.clone(), egui_state.egui_ctx().clone()).await?,
             asset_manager: asset_manager.clone(),
             clock: Clock::new(),
+            level_set: None,
+            level_set_filename: Some("demo.LevelSet.ron".to_string()),
+            current_level: None,
             scene: None,
-            scene_filename:
-                if cfg!(feature = "editor") {
-                    None
-                } else {
-                    Some("levels/03_color.Scene.ron".to_string())
-                },
+            scene_filename: None,
             actions_this_frame: Vec::new(),
             player: Player::new(),
             physics_accumulator: 0.0,
@@ -163,12 +166,48 @@ impl Engine {
     }
 
     fn try_load_scene(&mut self) -> anyhow::Result<()> {
-        if let Some(filename) = &self.scene_filename {
-            if let Some(scene_template) = self.asset_manager.try_load(&filename, true) {
+        if let Some(set_filename) = &self.level_set_filename {
+            if let Some(level_set) = self.asset_manager.try_load::<LevelSet>(&set_filename, true) {
+                self.level_set = Some((&*level_set).clone());
+                self.level_set_filename = None;
+            }
+        }
+
+        if self.current_level.is_none() &&
+            let Some(level_set) = &self.level_set {
+            if let Some(level) = level_set.levels.get(0) {
+                self.current_level = Some(level.clone());
+                self.scene_filename = Some(level.clone());
+            }
+        }
+
+        if let Some(scene_filename) = &self.scene_filename {
+            if let Some(scene_template) = self.asset_manager.try_load(&scene_filename, true) {
                 self.load_scene_from_template(&scene_template)?;
                 self.scene_filename = None;
             }
         }
+
+        Ok(())
+    }
+
+    fn next_level(&mut self) -> anyhow::Result<()> {
+        let Some(level_set) = &self.level_set else {
+            return Ok(());
+        };
+
+        let level_index = level_set.levels
+            .iter()
+            .enumerate()
+            .find_map(|l| if l.1 == self.current_level.as_ref().unwrap_or(&String::new()) { Some(l.0+1) } else { None })
+            .unwrap_or(0);
+
+        let Some(level) = level_set.levels.get(level_index) else {
+            return Ok(());
+        };
+
+        self.current_level = Some(level.clone());
+        self.scene_filename = Some(level.clone());
 
         Ok(())
     }
@@ -289,6 +328,46 @@ impl Engine {
         }
     }
 
+    fn update_condition_actions(&mut self) -> anyhow::Result<()> {
+        let Some(scene) = &mut self.scene else {
+            return Ok(());
+        };
+
+        let mut conditions = Vec::new();
+
+        for actions in scene.ecs_world.query_mut::<&mut crate::entity::components::ConditionTrueActions>() {
+            for (condition, _, _) in &mut actions.0 {
+                conditions.push(condition.clone());
+            }
+        }
+
+        let conditions_true: Vec<bool> = conditions
+            .iter().map(|c|
+                self.evaluate_condition(c))
+            .collect::<anyhow::Result<_>>()?;
+
+        let Some(scene) = &mut self.scene else {
+            unreachable!()
+        };
+
+        let mut i = 0;
+        for actions in scene.ecs_world.query_mut::<&mut crate::entity::components::ConditionTrueActions>() {
+            for (_, was_active, action) in &mut actions.0 {
+                let is_active = conditions_true[i];
+
+                if is_active && !*was_active {
+                    self.actions_this_frame.push(action.clone());
+                }
+
+                *was_active = is_active;
+
+                i += 1;
+            }
+        }
+
+        Ok(())
+    }
+
     fn do_action(
         &mut self,
         action: &Action,
@@ -300,7 +379,10 @@ impl Engine {
             },
             Action::LoadScene { filename } => {
                 self.scene_filename = Some(filename.clone());
-            }
+            },
+            Action::NextLevel => {
+                self.next_level()?;
+            },
         }
         Ok(())
     }
@@ -308,6 +390,8 @@ impl Engine {
     fn do_actions(
         &mut self
     ) -> anyhow::Result<()> {
+        self.update_condition_actions()?;
+
         for action in std::mem::take(&mut self.actions_this_frame) {
             self.do_action(&action)?;
         }
@@ -783,6 +867,8 @@ impl Engine {
                             filename: filename.clone(),
                         }
                     }
+                    ser::Action::NextLevel =>
+                        Action::NextLevel,
 
                     _ => todo!(),
                 };
@@ -793,6 +879,9 @@ impl Engine {
                     },
                     ser::Trigger::SceneLoad => {
                         Self::ensure_component::<components::SceneLoadActions>(ecs_world, entity)?.0.push(action);
+                    },
+                    ser::Trigger::ConditionBecomesTrue(condition) => {
+                        Self::ensure_component::<components::ConditionTrueActions>(ecs_world, entity)?.0.push((condition.clone(), false, action));
                     },
                 }
             }

@@ -12,6 +12,9 @@ pub mod components {
     pub struct ClickActions(pub Actions);
     #[derive(Default)]
     pub struct SceneLoadActions(pub Actions);
+    #[derive(Default)]
+    pub struct ConditionTrueActions(
+        pub Vec<(Condition, bool, crate::engine::Action)>);
 
     pub struct AreaLight {
         pub width: f32,

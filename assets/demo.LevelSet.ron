@@ -1,0 +1,7 @@
+(
+    levels: [
+        "levels/01_light.Scene.ron",
+        "levels/02_control.Scene.ron",
+        "levels/03_color.Scene.ron",
+    ]
+)

@@ -1,9 +1,13 @@
 EntityTemplate(
     components: [
-        Label("flashpoint EntityTemplate"),
+        Label("flashpoint"),
         Sprite(filename: "flashpoint.ase"),
         CollisionShape(Cuboid(half_width: 8.0, half_height: 8.0)),
         RigidBodyType(Fixed),
-        SpriteSensor
+        SpriteSensor,
+        Trigger(on: ConditionBecomesTrue(Sensor(
+            label: "flashpoint",
+            activation: Energy(1)
+        )), act: NextLevel),
     ]
 )

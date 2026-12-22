@@ -20,6 +20,12 @@ pub mod ser {
 
     #[derive(Serialize, Deserialize, Clone, Default)]
     #[serde(default)]
+    pub struct LevelSet {
+        pub levels: Vec<String>
+    }
+
+    #[derive(Serialize, Deserialize, Clone, Default)]
+    #[serde(default)]
     pub struct Scene {
         pub entities: Vec<EntityTemplate>,
     }
@@ -456,7 +462,8 @@ pub mod ser {
     pub enum Trigger {
         #[default]
         SceneLoad,
-        Clicked
+        Clicked,
+        ConditionBecomesTrue(Condition),
     }
 
     impl Gui for Trigger {
@@ -479,6 +486,15 @@ pub mod ser {
                             }
                         }
                     });
+                ui.indent("Trigger fields", |ui| {
+                    match self {
+                        Trigger::SceneLoad => {},
+                        Trigger::Clicked => {},
+                        Trigger::ConditionBecomesTrue(condition) => {
+                            condition.ui(ui);
+                        },
+                    }
+                });
             });
         }
     }
@@ -487,6 +503,7 @@ pub mod ser {
     pub enum Action {
         Inhabit(EntityHandle),
         LoadScene { filename: String },
+        NextLevel,
     }
 
     impl Gui for Action {
@@ -510,7 +527,7 @@ pub mod ser {
                         }
                     });
 
-                ui.indent("Actions fields", |ui| {
+                ui.indent("Action fields", |ui| {
                     match self {
                         Action::Inhabit(entity_handle) => entity_handle.ui(ui),
                         Action::LoadScene { filename } => {
@@ -519,6 +536,7 @@ pub mod ser {
                                 filename.ui(ui);
                             });
                         },
+                        Action::NextLevel => {},
                     }
                 });
             });
@@ -717,6 +735,20 @@ pub mod ser {
             Self {
                 x: color.r, y: color.g, z: color.b
             }
+        }
+    }
+
+    impl super::FromAssets for LevelSet {
+        fn from_assets<'a>(
+            _asset_manager: &'a Arc<super::AssetManagerInner>,
+            filename: &'a str,
+            _recurse: bool,
+        ) -> super::AssetFuture<'a, Self> {
+            Box::pin(async move {
+                // could maybe cache scene loads here
+                let bytes = super::load_asset(filename).await?;
+                Ok(ron::from_str(str::from_utf8(&bytes)?)?)
+            })
         }
     }
 
