@@ -371,6 +371,20 @@ impl Engine {
             }
             Condition::AlwaysOn => Ok(true),
             Condition::AlwaysOff => Ok(false),
+            Condition::Not(condition) =>
+                Ok(!self.evaluate_condition(condition)?),
+                // rust my beloved
+            Condition::All(conditions) =>
+                Ok(conditions.iter()
+                    .map(|condition| self.evaluate_condition(condition))
+                    .collect::<anyhow::Result<Vec<bool>>>()?
+                    .iter().all(|v| *v)),
+            Condition::None(conditions) =>
+                Ok(!conditions.iter()
+                    .map(|condition| self.evaluate_condition(condition))
+                    .collect::<anyhow::Result<Vec<bool>>>()?
+                    .iter().any(|v| *v)),
+
         }
     }
 

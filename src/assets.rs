@@ -263,7 +263,10 @@ pub mod ser {
         },
         AlwaysOn,
         #[default]
-        AlwaysOff
+        AlwaysOff,
+        Not(Box<Condition>),
+        All(Vec<Condition>),
+        None(Vec<Condition>),
     }
 
     impl Gui for Condition {
@@ -300,6 +303,15 @@ pub mod ser {
                         },
                         Condition::AlwaysOn => {}
                         Condition::AlwaysOff => {}
+                        Condition::Not(condition) => {
+                            condition.ui(ui);
+                        },
+                        Condition::All(conditions) => {
+                            conditions.ui(ui);
+                        },
+                        Condition::None(conditions) => {
+                            conditions.ui(ui);
+                        },
                     }
                 });
             });
