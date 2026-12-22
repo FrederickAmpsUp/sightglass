@@ -173,12 +173,14 @@ impl BufferReadbackManager {
         };
 
         if dst.len() * size_of::<T>() > self.size as usize {
+            slot.0 = BufferReadbackState::Available;
             log::warn!("requested too much data");
             return false;
         }
         if slot.1.size() < self.size {
             log::warn!("buffer size stale");
-            return false
+            slot.0 = BufferReadbackState::Available;
+            return false;
         }
 
         let success = if let Ok(view) = slot.1.get_mapped_range(..(dst.len() * size_of::<T>()) as u64) {
