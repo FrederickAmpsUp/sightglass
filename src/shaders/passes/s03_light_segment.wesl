@@ -164,16 +164,15 @@ fn cs_main(
             break;
         }
 
-        if (gbuffer_sample.gb_type == MATERIAL_REFLECTOR) {
-            push_vertex(ray_pos, color);
-        } else {
+        if (gbuffer_sample.gb_type == MATERIAL_DIFFUSER) {
             push_vertex(next_pos, color);
+        } else {
+            push_vertex(ray_pos, color);
         }
        
-        if (albd.w > 0.0) {
-            let id = u32(floor(albd.w*255.0));
-            let lambert = abs(dot(rd, norm));
-            add_sensor(id, color * lambert);
+        if (gbuffer_sample.gb_albd.w > 0.0) {
+            let id = u32(floor(gbuffer_sample.gb_albd.w*255.0));
+            add_sensor(id, color);
         }
         color *= vec4<f32>(albd.rgb, 1.0);
 

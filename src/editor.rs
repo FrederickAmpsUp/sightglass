@@ -168,12 +168,22 @@ impl EditorState {
     }
 
     pub fn update(engine: &mut crate::engine::Engine, dt: f32) -> anyhow::Result<()> {
+        if engine.mouse.lmb.was_pressed() {
+            let mouse_px = engine.mouse.position();
+            let mouse_world = engine.pixel_to_world(mouse_px);
+
+            let tile = (mouse_world / 16.0).round() * 16.0;
+
+            engine.egui_state.egui_ctx().copy_text(
+                format!("{} {}", tile.x, tile.y));
+
+            log::info!("{} {}", tile.x, tile.y);
+        }
+
         let lf = engine.keyboard.is_pressed(KeyCode::KeyA);
         let rt = engine.keyboard.is_pressed(KeyCode::KeyD);
         let dn = engine.keyboard.is_pressed(KeyCode::KeyS);
         let up = engine.keyboard.is_pressed(KeyCode::KeyW);
-
-
 
         let self_ = &mut engine.editor_state;
         if self_.live {
@@ -193,6 +203,18 @@ impl EditorState {
         }
 
         engine.viewport = self_.viewport;
+        
+        if engine.mouse.lmb.was_pressed() {
+            let mouse_px = engine.mouse.position();
+            let mouse_world = engine.pixel_to_world(mouse_px);
+
+            let tile = (mouse_world / 16.0).round() * 16.0;
+
+            engine.egui_state.egui_ctx().copy_text(
+                format!("{} {}", tile.x, tile.y));
+
+            log::info!("{} {}", tile.x, tile.y);
+        }
 
         Ok(())
     }

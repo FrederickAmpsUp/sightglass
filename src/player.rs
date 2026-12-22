@@ -9,7 +9,7 @@ pub struct Player {
 }
 
 impl Player {
-    pub const INHABIT_LIGHT_THRESHOLD: f32 = 5.0;
+    pub const INHABIT_LIGHT_THRESHOLD: f32 = 0.5;
 
     const MOVEMENT_FORCE: f32 = 100000.0;
     const MOVEMENT_TORQUE: f32 = 500000.0;

@@ -102,6 +102,11 @@ impl<T: Pod> DynGpuBuffer<T> {
         self.size
     }
 
+    pub fn resize(&mut self, device: &wgpu::Device, new_size: u64) {
+        self.grow(device, new_size);
+        self.size = new_size;
+    }
+
     pub fn capacity(&self) -> u64 {
         self.capacity
     }
@@ -234,7 +239,9 @@ impl BufferReadbackManager {
         let tx = self.tx.clone();
 
         encoder.map_buffer_on_submit(&slot.1, wgpu::MapMode::Read, ..size, move |result| {
-            let _ = tx.try_send((index, result.map_err(anyhow::Error::from)));
+            if let Err(e) = tx.try_send((index, result.map_err(anyhow::Error::from))) {
+                log::error!("failed to send mapped buffer: {}", e);
+            }
         });
 
         slot.0 = BufferReadbackState::Mapping;
@@ -246,6 +253,8 @@ impl BufferReadbackManager {
 #[repr(C)]
 #[derive(Copy, Clone, Default, Pod, Zeroable)]
 struct GBufferSpriteInstanceInput {
+    pub tint_rg: glam::Vec2,
+    pub tint_ba: glam::Vec2,
     pub size: glam::Vec2,
     pub position: glam::Vec2,
     pub rotation: f32,
@@ -256,10 +265,13 @@ struct GBufferSpriteInstanceInput {
 #[repr(C)]
 #[derive(Copy, Clone, Default, Pod, Zeroable)]
 struct GBufferSensorInstanceInput {
+    pub tint_rg: glam::Vec2,
+    pub tint_ba: glam::Vec2,
     pub position: glam::Vec2,
     pub rotation: f32,
     pub width: f32,
     pub sensor_id: u32,
+
 }
 
 #[repr(C)]
@@ -773,34 +785,40 @@ impl Renderer {
                     step_mode: wgpu::VertexStepMode::Instance,
                     attributes: &[
                         wgpu::VertexAttribute {
+                            // tint
+                            format: wgpu::VertexFormat::Float32x4,
+                            offset: offset_of!(GBufferSpriteInstanceInput, tint_rg) as u64,
+                            shader_location: 0,
+                        },
+                        wgpu::VertexAttribute {
                             // size
                             format: wgpu::VertexFormat::Float32x2,
                             offset: offset_of!(GBufferSpriteInstanceInput, size) as u64,
-                            shader_location: 0,
+                            shader_location: 1,
                         },
                         wgpu::VertexAttribute {
                             // position
                             format: wgpu::VertexFormat::Float32x2,
                             offset: offset_of!(GBufferSpriteInstanceInput, position) as u64,
-                            shader_location: 1,
+                            shader_location: 2,
                         },
                         wgpu::VertexAttribute {
                             // rotation
                             format: wgpu::VertexFormat::Float32,
                             offset: offset_of!(GBufferSpriteInstanceInput, rotation) as u64,
-                            shader_location: 2,
+                            shader_location: 3,
                         },
                         wgpu::VertexAttribute {
                             // texture_offset
                             format: wgpu::VertexFormat::Uint32x2,
                             offset: offset_of!(GBufferSpriteInstanceInput, texture_offset) as u64,
-                            shader_location: 3,
+                            shader_location: 4,
                         },
                         wgpu::VertexAttribute {
                             // sensor_id
                             format: wgpu::VertexFormat::Uint32,
                             offset: offset_of!(GBufferSpriteInstanceInput, sensor_id) as u64,
-                            shader_location: 4,
+                            shader_location: 5,
                         },
                     ],
                 })],
@@ -857,7 +875,7 @@ impl Renderer {
 
         let gbuffer_sensor_pipeline_layout =
             device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
-                label: Some("gbuffer sensro pipeline layout"),
+                label: Some("gbuffer sensor pipeline layout"),
                 bind_group_layouts: &[
                     Some(&uniform_bind_group_layout),
                 ],
@@ -875,28 +893,34 @@ impl Renderer {
                     step_mode: wgpu::VertexStepMode::Instance,
                     attributes: &[
                         wgpu::VertexAttribute {
+                            // tint
+                            format: wgpu::VertexFormat::Float32x4,
+                            offset: offset_of!(GBufferSensorInstanceInput, tint_rg) as u64,
+                            shader_location: 0,
+                        },
+                        wgpu::VertexAttribute {
                             // position
                             format: wgpu::VertexFormat::Float32x2,
                             offset: offset_of!(GBufferSensorInstanceInput, position) as u64,
-                            shader_location: 0,
+                            shader_location: 1,
                         },
                         wgpu::VertexAttribute {
                             // rotation
                             format: wgpu::VertexFormat::Float32,
                             offset: offset_of!(GBufferSensorInstanceInput, rotation) as u64,
-                            shader_location: 1,
+                            shader_location: 2,
                         },
                         wgpu::VertexAttribute {
                             // width
                             format: wgpu::VertexFormat::Float32,
                             offset: offset_of!(GBufferSensorInstanceInput, width) as u64,
-                            shader_location: 2,
+                            shader_location: 3,
                         },
                         wgpu::VertexAttribute {
                             // sensor_id
                             format: wgpu::VertexFormat::Uint32,
                             offset: offset_of!(GBufferSensorInstanceInput, sensor_id) as u64,
-                            shader_location: 3
+                            shader_location: 4
                         },
                     ],
                 })],
@@ -967,7 +991,7 @@ impl Renderer {
                 module: &gbuffer_door_shader,
                 entry_point: Some("vs_main"),
                 buffers: &[Some(wgpu::VertexBufferLayout {
-                    array_stride: size_of::<GBufferSensorInstanceInput>() as u64,
+                    array_stride: size_of::<GBufferDoorInstanceInput>() as u64,
                     step_mode: wgpu::VertexStepMode::Instance,
                     attributes: &[
                         wgpu::VertexAttribute {
@@ -1150,7 +1174,7 @@ impl Renderer {
         });
 
         let mut sensor_readings = DynGpuBuffer::new(wgpu::BufferUsages::COPY_SRC | wgpu::BufferUsages::COPY_DST | wgpu::BufferUsages::STORAGE);
-        sensor_readings.grow(&device, 1);
+        sensor_readings.resize(&device, 1);
         let sensor_readback_manager = BufferReadbackManager::new(&device, sensor_readings.capacity() * size_of::<glam::Vec4>() as u64);
         let cpu_sensor_readings = vec![glam::Vec4::default()];
 
@@ -1799,7 +1823,7 @@ impl Renderer {
 
         {
             let mut gbuffer_pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
-                label: Some("gbuffer sprite pass"),
+                label: Some("gbuffer pass"),
                 color_attachments: &[
                     Some(wgpu::RenderPassColorAttachment {
                         view: &self.gbuffer_type_view,
@@ -2140,6 +2164,10 @@ impl Renderer {
 
     fn ensure_sensor(&mut self, id: u64) -> anyhow::Result<()> {
         let size = id + 1;
+        if size as usize <= self.cpu_sensor_readings.len() {
+            return Ok(());
+        }
+
         self.sensor_readings.grow(&self.device, size);
 
         self.sensor_bind_group = Self::create_sensor_bind_group(
@@ -2156,12 +2184,14 @@ impl Renderer {
     }
 
     fn update_sprites(&mut self, ecs_world: &hecs::World) -> anyhow::Result<()> {
-        use crate::entity::components::SpriteSensor;
+        use crate::entity::components::{SpriteSensor, Tint};
+        use glam::Vec3Swizzles;
         let instances: Vec<_> = ecs_world
-            .query::<(Option<&Transform>, Option<&SpriteSensor>, &SpriteId)>()
+            .query::<(Option<&Transform>, Option<&SpriteSensor>, Option<&Tint>, &SpriteId)>()
             .iter()
-            .map(|(transform, sensor, sprite_id)| {
+            .map(|(transform, sensor, tint, sprite_id)| {
                 let transform = transform.unwrap_or(&Transform::IDENTITY);
+                let tint = tint.unwrap_or(&Tint { color: glam::Vec3::ONE }).color;
 
                 if let Some(sensor) = sensor {
                     if let Err(e) = self.ensure_sensor(sensor.id as u64) {
@@ -2170,6 +2200,8 @@ impl Renderer {
                 }
 
                 GBufferSpriteInstanceInput {
+                    tint_rg: tint.xy(),
+                    tint_ba: glam::Vec2::new(tint.z, 1.0),
                     position: transform.position,
                     rotation: transform.rotation,
                     size: glam::UVec2::from(self.sprite_atlas.get_size(sprite_id).unwrap_or((0, 0)))
@@ -2183,24 +2215,29 @@ impl Renderer {
                 }
             }).collect();
 
+        self.gbuffer_sprite_instance_buffer.resize(&self.device, instances.len() as u64);
         self.gbuffer_sprite_instance_buffer.write_elements(&self.device, &self.queue, 0, &instances)?;
 
         Ok(())
     }
 
     fn update_sensors(&mut self, ecs_world: &hecs::World) -> anyhow::Result<()> {
-        use crate::entity::components::LineSensor;
+        use crate::entity::components::{LineSensor, Tint};
+        use glam::Vec3Swizzles;
         let instances : Vec<_> = ecs_world
-            .query::<(Option<&Transform>, &LineSensor)>()
+            .query::<(Option<&Transform>, Option<&Tint>, &LineSensor)>()
             .iter()
-            .map(|(transform, sensor)| {
+            .map(|(transform, tint, sensor)| {
                 let transform = transform.unwrap_or(&Transform::IDENTITY);
+                let tint = tint.unwrap_or(&Tint { color: glam::Vec3::ONE }).color;
 
                 if let Err(e) = self.ensure_sensor(sensor.id as u64) {
                     log::error!("error resizing sensor resources: {e}");
                 }
 
                 GBufferSensorInstanceInput {
+                    tint_rg: tint.xy(),
+                    tint_ba: glam::Vec2::new(tint.z, 1.0),
                     position: transform.position,
                     rotation: transform.rotation,
                     width: sensor.width,
@@ -2208,6 +2245,7 @@ impl Renderer {
                 }
             }).collect();
 
+        self.gbuffer_sensor_instance_buffer.resize(&self.device, instances.len() as u64);
         self.gbuffer_sensor_instance_buffer.write_elements(&self.device, &self.queue, 0, &instances)?;
 
 
@@ -2327,6 +2365,7 @@ impl Renderer {
                 }
             }).collect();
 
+        self.gbuffer_door_instance_buffer.resize(&self.device, instances.len() as u64);
         self.gbuffer_door_instance_buffer.write_elements(&self.device, &self.queue, 0, &instances)?;
 
         Ok(())

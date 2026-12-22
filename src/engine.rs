@@ -63,6 +63,8 @@ impl Engine {
 
     const DOOR_OPEN_SPEED: f32 = 5.0;
 
+    const REQUIRED_COLOR_SENSOR_PURITY: f32 = 0.8;
+
     pub async fn new(window: Arc<Window>) -> anyhow::Result<Self> {
         let asset_manager = AssetManager::new();
 
@@ -128,7 +130,7 @@ impl Engine {
         self.renderer.resize(width, height)
     }
 
-    fn pixel_to_world(&self, pixel: Vec2) -> Vec2 {
+    pub fn pixel_to_world(&self, pixel: Vec2) -> Vec2 {
         let size = self.window.inner_size();
         let window_size = Vec2::new(size.width as f32, size.height as f32);
 
@@ -265,7 +267,9 @@ impl Engine {
         let mut total_light = Vec3::ZERO;
 
         if let Some(sensor) = sprite_sensor {
+            log::info!("sprite sensor id {}", sensor.id);
             if let Ok(light) = self.renderer.get_sensor(sensor.id as u64) {
+                log::info!("light {}", light.xyz());
                 total_light += light.xyz();
             }
         }
@@ -277,6 +281,8 @@ impl Engine {
         }
 
         let total_energy = total_light.dot(Vec3::ONE);
+
+        log::info!("{}", total_energy);
 
         if (sprite_sensor.is_none() && line_sensor.is_none()) || total_energy >= Player::INHABIT_LIGHT_THRESHOLD {
             self.player.inhabited_object = Some((entity, *body));
@@ -320,7 +326,17 @@ impl Engine {
                 energy > threshold
             }
             SensorActivation::Color { color, energy } => {
-                todo!()
+                let incoming_light = reading.xyz();
+                let incoming_light_length = incoming_light.length();
+
+                if incoming_light_length <= f32::EPSILON {
+                    return false;
+                }
+
+                let purity = incoming_light.dot(Vec3::from(&color).normalize()) / incoming_light_length;
+                let accepted_energy = incoming_light_length * purity;
+
+                purity > Self::REQUIRED_COLOR_SENSOR_PURITY && accepted_energy > energy
             }
         }
     }
@@ -787,6 +803,11 @@ impl Engine {
                             components::AreaLight{ width: 1.0, color })?;
                     },
                 };
+            }
+
+            Tint(color) => {
+                ecs_world.insert_one(entity,
+                    components::Tint { color: Vec3::from(color) })?;
             }
 
             SpriteSensor => {

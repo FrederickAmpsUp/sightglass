@@ -9,7 +9,7 @@ const MATERIAL_REFRACTOR = 3u;
 const MATERIAL_DIFFUSER  = 4u;
 
 const REFRACTOR_IOR = 1.45;
-const DISPERSION = 0.02;
+const DISPERSION = 0.1;
 fn get_ior(material: u32, channel: u32) -> f32 {
     switch material {
         case MATERIAL_REFRACTOR: {

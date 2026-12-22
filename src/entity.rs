@@ -38,5 +38,9 @@ pub mod components {
         pub openness: f32,
     }
 
+    pub struct Tint {
+        pub color: glam::Vec3
+    }
+
     pub use crate::assets::ser::{Condition, SensorActivation};
 } // mod components

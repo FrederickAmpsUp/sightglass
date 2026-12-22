@@ -43,8 +43,34 @@ impl Gui for String {
 impl Gui for glam::Vec2 {
     fn ui(&mut self, ui: &mut egui::Ui) {
         ui.horizontal(|ui| {
-            ui.add(DragValueExpr::new(&mut self.x, None));
-            ui.add(DragValueExpr::new(&mut self.y, None));
+            let x = ui.add(DragValueExpr::new(&mut self.x, None));
+            let y = ui.add(DragValueExpr::new(&mut self.y, None));
+
+            let focused = x.has_focus() || y.has_focus() || x.hovered() || y.hovered();
+
+            if focused {
+                let pasted = ui.input(|i| {
+                    i.events.iter().find_map(|event| {
+                        if let egui::Event::Paste(text) = event {
+                            Some(text.clone())
+                        } else {
+                            None
+                        }
+                    })
+                });
+
+                if let Some(text) = pasted {
+                    let components: Vec<f32> = text
+                        .split(|c: char| !c.is_numeric() && c != '.' && c != '-')
+                        .filter_map(|s| s.parse().ok())
+                        .collect();
+
+                    if components.len() >= 2 {
+                        self.x = components[0];
+                        self.y = components[1];
+                    }
+                }
+            }
         });
     }
 }

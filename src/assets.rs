@@ -129,6 +129,7 @@ pub mod ser {
         Trigger { on: Trigger, act: Action },
 
         Light(LightKind, Color),
+        Tint(Color),
 
         SpriteSensor,
         LineSensor { width: f32 },
@@ -226,6 +227,9 @@ pub mod ser {
                                 color.ui(ui);
                             });
                         },
+                        Component::Tint(color) => {
+                            color.ui(ui);
+                        }
                         Component::SpriteSensor => {},
                         Component::LineSensor { width } => {
                             ui.add(DragValueExpr::from_drag_value(
@@ -340,7 +344,15 @@ pub mod ser {
                                 .range(0.0..=1_000_000.0)
                                 .prefix("Energy "), None));
                         },
-                        SensorActivation::Color { color, energy } => todo!(),
+                        SensorActivation::Color { color, energy } => {
+                            ui.vertical(|ui| {
+                                color.ui(ui);
+                                ui.add(DragValueExpr::from_drag_value(
+                                    egui::DragValue::new(energy)
+                                    .range(0.0..=1_000_000.0)
+                                    .prefix("Energy "), None));
+                            });
+                        }
                     }
                 });
             });
@@ -408,7 +420,7 @@ pub mod ser {
 
     #[derive(Serialize, Deserialize, Clone, Debug, Default)]
     pub struct Color {
-        r: f32, g: f32, b: f32
+        pub r: f32, pub g: f32, pub b: f32
     }
 
     impl Gui for Color {
