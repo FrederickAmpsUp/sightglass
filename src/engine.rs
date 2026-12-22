@@ -86,7 +86,7 @@ impl Engine {
                 if cfg!(feature = "editor") {
                     None
                 } else {
-                    Some("levels/01_light.Scene.ron".to_string())
+                    Some("levels/03_color.Scene.ron".to_string())
                 },
             actions_this_frame: Vec::new(),
             player: Player::new(),
@@ -462,7 +462,7 @@ impl Engine {
                 let velocity = body.linvel();
                 let speed = velocity.length();
 
-                if speed > 1e-2 {
+                if speed > 0.1 {
                     let force = -velocity.normalize()
                         * Self::MU_K * body.mass();
                     
@@ -495,7 +495,7 @@ impl Engine {
 
                 let r_eff = weighted_radius / total_mass;
 
-                if angular_speed > 1e-2 {
+                if angular_speed > 0.1 {
                     let torque = -angular_velocity.signum()
                         * Self::MU_K * r_eff * body.mass() * 0.5;
                     
