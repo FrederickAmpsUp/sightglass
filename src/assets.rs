@@ -13,7 +13,8 @@ use std::sync::Mutex;
 
 pub mod ser {
     use crate::{gui::{Gui, DragValueExpr}, transform::Transform};
-    use rapier2d::prelude::*;
+    use kira::sound::static_sound::StaticSoundData;
+use rapier2d::prelude::*;
     use serde::{Deserialize, Serialize};
     use std::sync::Arc;
     use strum::{EnumIter, IntoEnumIterator, IntoStaticStr};
@@ -463,7 +464,8 @@ pub mod ser {
         #[default]
         SceneLoad,
         Clicked,
-        ConditionBecomesTrue(Condition),
+        BecomesTrue(Condition),
+        TrueFor { condition: Condition, time: f32 },
     }
 
     impl Gui for Trigger {
@@ -490,8 +492,18 @@ pub mod ser {
                     match self {
                         Trigger::SceneLoad => {},
                         Trigger::Clicked => {},
-                        Trigger::ConditionBecomesTrue(condition) => {
+                        Trigger::BecomesTrue(condition) => {
                             condition.ui(ui);
+                        },
+                        Trigger::TrueFor { condition, time } => {
+                            ui.vertical(|ui| {
+                                ui.add(DragValueExpr::from_drag_value(
+                                    egui::DragValue::new(time)
+                                    .prefix("Time ")
+                                    .suffix("s")
+                                    .range(0.0..=1_000_000.0), None));
+                                condition.ui(ui);
+                            });
                         },
                     }
                 });
@@ -846,6 +858,20 @@ pub mod ser {
             Box::pin(async move {
                 let bytes = super::load_asset(filename).await?;
                 Ok(aseprite::AsepriteFile::from_reader(&bytes[..])?)
+            })
+        }
+    }
+
+    impl super::FromAssets for StaticSoundData {
+        fn from_assets<'a>(
+            _asset_manager: &'a Arc<super::AssetManagerInner>,
+            filename: &'a str,
+            _recurse: bool,
+        ) -> super::AssetFuture<'a, Self>
+        {
+            Box::pin(async move {
+                let bytes = super::load_asset(filename).await?;
+                Ok(StaticSoundData::from_cursor(std::io::Cursor::new(&bytes))?)
             })
         }
     }

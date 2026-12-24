@@ -5,6 +5,7 @@
 use std::sync::Arc;
 
 use glam::Vec4Swizzles;
+use kira::{AudioManager, AudioManagerSettings};
 use winit::{keyboard::KeyCode, window::Window};
 
 use crate::{
@@ -28,6 +29,7 @@ pub enum Action {
 
 pub struct Engine {
     pub renderer: Renderer,
+    pub audio_manager: AudioManager,
     pub asset_manager: AssetManager,
 
     pub clock: Clock,
@@ -67,6 +69,7 @@ impl Engine {
     const MU_K: f32 = 100.0;
 
     const DOOR_OPEN_SPEED: f32 = 5.0;
+    const VIEWPORT_SPEED: f32 = 16.0;
 
     const REQUIRED_COLOR_SENSOR_PURITY: f32 = 0.8;
 
@@ -84,6 +87,7 @@ impl Engine {
 
         Ok(Self {
             renderer: Renderer::new(window.clone(), egui_state.egui_ctx().clone()).await?,
+            audio_manager: AudioManager::new(AudioManagerSettings::default())?,
             asset_manager: asset_manager.clone(),
             clock: Clock::new(),
             level_set: None,
@@ -328,40 +332,57 @@ impl Engine {
         }
     }
 
-    fn update_condition_actions(&mut self) -> anyhow::Result<()> {
+    fn poll_actions(&mut self, dt: f32) -> anyhow::Result<()> {
         let Some(scene) = &mut self.scene else {
             return Ok(());
         };
 
         let mut conditions = Vec::new();
 
-        for actions in scene.ecs_world.query_mut::<&mut crate::entity::components::ConditionTrueActions>() {
-            for (condition, _, _) in &mut actions.0 {
-                conditions.push(condition.clone());
+        for actions in scene.ecs_world.query_mut::<&mut crate::entity::components::PolledActions>() {
+            for (trigger, _) in &mut actions.0 {
+                conditions.push(match trigger {
+                    crate::entity::components::PolledTrigger::BecomesTrue { condition, previous_state: _ } |
+                    crate::entity::components::PolledTrigger::TrueFor { condition, trigger_time: _, triggered: _, elapsed_time: _ } => condition,
+                }.clone());
             }
         }
 
-        let conditions_true: Vec<bool> = conditions
-            .iter().map(|c|
-                self.evaluate_condition(c))
-            .collect::<anyhow::Result<_>>()?;
+        let mut conditions_true = conditions
+            .iter().map(|c| self.evaluate_condition(c))
+            .collect::<anyhow::Result<Vec<bool>>>()?
+            .into_iter();
 
         let Some(scene) = &mut self.scene else {
             unreachable!()
         };
 
-        let mut i = 0;
-        for actions in scene.ecs_world.query_mut::<&mut crate::entity::components::ConditionTrueActions>() {
-            for (_, was_active, action) in &mut actions.0 {
-                let is_active = conditions_true[i];
+        for actions in scene.ecs_world.query_mut::<&mut crate::entity::components::PolledActions>() {
+            for (trigger, action) in &mut actions.0 {
+                match trigger {
+                    crate::entity::components::PolledTrigger::BecomesTrue { condition: _, previous_state } => {
+                        let current_state = conditions_true.next().expect("condition size mismatch");
+                        if current_state && !*previous_state {
+                            self.actions_this_frame.push(action.clone());
+                        }
 
-                if is_active && !*was_active {
-                    self.actions_this_frame.push(action.clone());
+                        *previous_state = current_state;
+                    },
+                    crate::entity::components::PolledTrigger::TrueFor { condition: _, trigger_time, triggered, elapsed_time } => {
+                        let current_state = conditions_true.next().expect("condition size mismatch");
+                        if current_state {
+                            *elapsed_time += dt;
+                        } else {
+                            *elapsed_time = 0.0;
+                            *triggered = false;
+                        }
+                        if *elapsed_time >= *trigger_time && !*triggered {
+                            self.actions_this_frame.push(action.clone());
+                            *triggered = true;
+                        }
+                    },
                 }
 
-                *was_active = is_active;
-
-                i += 1;
             }
         }
 
@@ -388,9 +409,9 @@ impl Engine {
     }
 
     fn do_actions(
-        &mut self
+        &mut self, dt: f32
     ) -> anyhow::Result<()> {
-        self.update_condition_actions()?;
+        self.poll_actions(dt)?;
 
         for action in std::mem::take(&mut self.actions_this_frame) {
             self.do_action(&action)?;
@@ -633,9 +654,10 @@ impl Engine {
         Ok(())
     }
 
-    fn update_viewport(&mut self) -> anyhow::Result<()> {
+    fn update_viewport(&mut self, dt: f32) -> anyhow::Result<()> {
         if let Some(scene) = &self.scene && let Some((_, body)) = &self.player.inhabited_object {
-            self.viewport.center = scene.physics_world.bodies.get(body.clone()).ok_or(anyhow::anyhow!("cannot find rigidbody"))?.translation();
+            let target = scene.physics_world.bodies.get(body.clone()).ok_or(anyhow::anyhow!("cannot find rigidbody"))?.translation();
+            self.viewport.center += (target - self.viewport.center) * (1.0 - (-Self::VIEWPORT_SPEED * dt).exp());
         }
 
         Ok(())
@@ -733,8 +755,8 @@ impl Engine {
         self.process_movement()?;
 
         self.update_physics(dt)?;
-        self.do_actions()?;
-        self.update_viewport()?;
+        self.do_actions(dt)?;
+        self.update_viewport(dt)?;
         self.renderer.set_time(time);
 
         self.update_doors(dt)?;
@@ -880,8 +902,21 @@ impl Engine {
                     ser::Trigger::SceneLoad => {
                         Self::ensure_component::<components::SceneLoadActions>(ecs_world, entity)?.0.push(action);
                     },
-                    ser::Trigger::ConditionBecomesTrue(condition) => {
-                        Self::ensure_component::<components::ConditionTrueActions>(ecs_world, entity)?.0.push((condition.clone(), false, action));
+                    ser::Trigger::BecomesTrue(condition) => {
+                        Self::ensure_component::<components::PolledActions>(ecs_world, entity)?.0
+                            .push((components::PolledTrigger::BecomesTrue {
+                                condition: condition.clone(),
+                                previous_state: false },
+                                action));
+                    },
+                    ser::Trigger::TrueFor { condition, time } => {
+                        Self::ensure_component::<components::PolledActions>(ecs_world, entity)?.0
+                            .push((components::PolledTrigger::TrueFor {
+                                condition: condition.clone(),
+                                trigger_time: *time,
+                                triggered: false,
+                                elapsed_time: 0.0 },
+                                action));
                     },
                 }
             }

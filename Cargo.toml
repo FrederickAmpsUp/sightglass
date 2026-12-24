@@ -43,6 +43,7 @@ etagere = "0.3.0"
 futures = "0.3.34"
 glam = { version = "0.33", features = ["serde", "bytemuck"] }
 hecs = "0.11.2"
+kira = "0.12.6"
 log = "0.4.35"
 rapier2d = { version = "0.36.1", features = ["serde-serialize"] }
 rhai = "1.27.0"
@@ -53,6 +54,14 @@ web-time = "1.1.0"
 wesl = "0.4.2"
 wgpu = "30.0.2"
 winit = "0.30.13"
+
+# Kira encourages doing this to avoid audio artifacts
+# in debug builds
+[profile.dev.package.kira]
+opt-level = 3
+
+[profile.dev.package.cpal]
+opt-level = 3
 
 [features]
 default = []

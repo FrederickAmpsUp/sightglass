@@ -22,6 +22,9 @@
         libxkbcommon
         vulkan-loader
         vulkan-headers
+
+        dbus
+        alsa-lib
       ];
 
       LD_LIBRARY_PATH = pkgs.lib.makeLibraryPath (with pkgs; [

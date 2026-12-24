@@ -12,9 +12,23 @@ pub mod components {
     pub struct ClickActions(pub Actions);
     #[derive(Default)]
     pub struct SceneLoadActions(pub Actions);
+
+    pub enum PolledTrigger {
+        BecomesTrue {
+            condition: Condition,
+            previous_state: bool,
+        },
+        TrueFor {
+            condition: Condition,
+            trigger_time: f32,
+            triggered: bool,
+            elapsed_time: f32,
+        },
+    }
+
     #[derive(Default)]
-    pub struct ConditionTrueActions(
-        pub Vec<(Condition, bool, crate::engine::Action)>);
+    pub struct PolledActions(
+        pub Vec<(PolledTrigger, crate::engine::Action)>);
 
     pub struct AreaLight {
         pub width: f32,

@@ -5,9 +5,9 @@ EntityTemplate(
         CollisionShape(Cuboid(half_width: 8.0, half_height: 8.0)),
         RigidBodyType(Fixed),
         SpriteSensor,
-        Trigger(on: ConditionBecomesTrue(Sensor(
+        Trigger(on: TrueFor(condition: Sensor(
             label: "flashpoint",
             activation: Energy(1)
-        )), act: NextLevel),
+        ), time: 1.0), act: NextLevel),
     ]
 )
