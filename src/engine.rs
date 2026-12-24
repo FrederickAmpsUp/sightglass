@@ -5,7 +5,7 @@
 use std::sync::Arc;
 
 use glam::Vec4Swizzles;
-use kira::{AudioManager, AudioManagerSettings};
+use kira::{AudioManager, AudioManagerSettings, sound::{PlaybackState, static_sound::{StaticSoundData, StaticSoundHandle}}};
 use winit::{keyboard::KeyCode, window::Window};
 
 use crate::{
@@ -23,6 +23,11 @@ pub enum EntityHandle {
 #[derive(Clone)]
 pub enum Action {
     Inhabit(EntityHandle),
+    PlaySound {
+        filename: String,
+        sound: Option<StaticSoundData>,
+        handle: Option<Arc<StaticSoundHandle>>,
+    },
     LoadScene { filename: String },
     NextLevel
 }
@@ -40,6 +45,8 @@ pub struct Engine {
 
     pub scene: Option<Scene>,
     pub scene_filename: Option<String>,
+
+    pub sound_actions: Vec<Action>,
 
     pub actions_this_frame: Vec<Action>,
 
@@ -95,6 +102,7 @@ impl Engine {
             current_level: None,
             scene: None,
             scene_filename: None,
+            sound_actions: Vec::new(),
             actions_this_frame: Vec::new(),
             player: Player::new(),
             physics_accumulator: 0.0,
@@ -397,6 +405,9 @@ impl Engine {
             Action::Inhabit(entity_handle) => {
                 let Some(entity) = self.resolve_handle(entity_handle) else { return Ok(()); };
                 self.inhabit(entity);
+            },
+            action @ Action::PlaySound { filename: _, sound: _, handle: _ } => {
+                self.sound_actions.push(action.clone());
             },
             Action::LoadScene { filename } => {
                 self.scene_filename = Some(filename.clone());
@@ -703,6 +714,41 @@ impl Engine {
         Ok(())
     }
 
+    fn update_sounds(&mut self) -> anyhow::Result<()> {
+        self.sound_actions.retain_mut(|action| {
+            if let Action::PlaySound { filename, sound, handle } = action {
+                if sound.is_none() {
+                    if let Some(loaded_sound) = self.asset_manager.try_load::<StaticSoundData>(filename, true) {
+                        *sound = Some((&*loaded_sound).clone());
+                    }
+                }
+
+                if handle.is_none() &&
+                    let Some(sound) = sound {
+                    match self.audio_manager.play(sound.clone()) {
+                        Ok(sound_handle) => *handle = Some(Arc::new(sound_handle)),
+                        Err(e) => {
+                            log::error!("Failed to play sound {filename}: {e}");
+                            return false;
+                        }
+                    }
+                }
+
+                if let Some(handle) = handle
+                    && handle.state() == PlaybackState::Stopped {
+                    return false;
+                }
+
+                true
+            } else {
+                log::warn!("bad action in sound_actions");
+                false
+            }
+        });
+
+        Ok(())
+    }
+
     fn ui_performance(&mut self, ctx: &mut egui::Ui) {
         egui::Window::new("Performance")
             .frame(
@@ -760,6 +806,8 @@ impl Engine {
         self.renderer.set_time(time);
 
         self.update_doors(dt)?;
+
+        self.update_sounds()?;
 
         self.renderer.egui_output = Some(self.build_ui()?);
 
@@ -881,6 +929,16 @@ impl Engine {
                     ser::Action::Inhabit(handle) => {
                         Action::Inhabit(make_handle(handle))
                     },
+                    ser::Action::PlaySound { filename } => {
+                        // start sound load
+                        let _: Option<Arc<StaticSoundData>> =
+                            self.asset_manager.try_load(filename, true);
+                        Action::PlaySound {
+                            filename: filename.clone(),
+                            sound: None,
+                            handle: None,
+                        }
+                    }
                     ser::Action::LoadScene { filename } => {
                         // start scene load
                         let _: Option<Arc<crate::assets::ser::Scene>> =
@@ -891,8 +949,6 @@ impl Engine {
                     }
                     ser::Action::NextLevel =>
                         Action::NextLevel,
-
-                    _ => todo!(),
                 };
 
                 match on {

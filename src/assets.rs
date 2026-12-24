@@ -514,6 +514,7 @@ use rapier2d::prelude::*;
     #[derive(EnumIter, IntoStaticStr, Serialize, Deserialize, Clone, Debug)]
     pub enum Action {
         Inhabit(EntityHandle),
+        PlaySound { filename: String },
         LoadScene { filename: String },
         NextLevel,
     }
@@ -542,6 +543,12 @@ use rapier2d::prelude::*;
                 ui.indent("Action fields", |ui| {
                     match self {
                         Action::Inhabit(entity_handle) => entity_handle.ui(ui),
+                        Action::PlaySound { filename } => {
+                            ui.horizontal(|ui| {
+                                ui.label("Filename");
+                                filename.ui(ui);
+                            });
+                        },
                         Action::LoadScene { filename } => {
                             ui.horizontal(|ui| {
                                 ui.label("Filename");
