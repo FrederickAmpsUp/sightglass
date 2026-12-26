@@ -31,6 +31,7 @@ pub enum Action {
     LoadScene { filename: String },
     NextLevel,
     After(f32, Box<Action>),
+    Parallel(Vec<Action>),
 }
 
 pub struct Engine {
@@ -423,6 +424,10 @@ impl Engine {
                 let act_time = now + time;
                 let ins_point = self.after_actions.partition_point(|el| el.0 <= act_time);
                 self.after_actions.insert(ins_point, (act_time, action.as_ref().clone()));
+            }
+            Action::Parallel(actions) => {
+                // these happen next frame but it's fine
+                self.actions_this_frame.append(&mut actions.clone());
             }
         }
         Ok(())
@@ -924,6 +929,11 @@ impl Engine {
                     Action::NextLevel,
                 ser::Action::After { time, act } => {
                     Action::After(*time, Box::new(make_action(asset_manager, &act, entity)))
+                }
+                ser::Action::Parallel(actions) => {
+                    Action::Parallel(actions.into_iter()
+                        .map(|action| make_action(asset_manager, action, entity))
+                        .collect())
                 }
             }
         }

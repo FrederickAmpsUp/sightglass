@@ -521,6 +521,7 @@ use rapier2d::prelude::*;
             time: f32,
             act: Box<Action>,
         },
+        Parallel(Vec<Action>),
     }
 
     impl Gui for Action {
@@ -568,6 +569,9 @@ use rapier2d::prelude::*;
                                     .suffix("s"), None));
                                 act.ui(ui);
                             });
+                        }
+                        Action::Parallel(actions) => {
+                            actions.ui(ui);
                         }
                     }
                 });
