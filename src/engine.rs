@@ -29,7 +29,8 @@ pub enum Action {
         handle: Option<Arc<StaticSoundHandle>>,
     },
     LoadScene { filename: String },
-    NextLevel
+    NextLevel,
+    After(f32, Box<Action>),
 }
 
 pub struct Engine {
@@ -47,6 +48,7 @@ pub struct Engine {
     pub scene_filename: Option<String>,
 
     pub sound_actions: Vec<Action>,
+    pub after_actions: Vec<(f32, Action)>,
 
     pub actions_this_frame: Vec<Action>,
 
@@ -103,6 +105,7 @@ impl Engine {
             scene: None,
             scene_filename: None,
             sound_actions: Vec::new(),
+            after_actions: Vec::new(),
             actions_this_frame: Vec::new(),
             player: Player::new(),
             physics_accumulator: 0.0,
@@ -406,7 +409,7 @@ impl Engine {
                 let Some(entity) = self.resolve_handle(entity_handle) else { return Ok(()); };
                 self.inhabit(entity);
             },
-            action @ Action::PlaySound { filename: _, sound: _, handle: _ } => {
+            action @ Action::PlaySound { .. } => {
                 self.sound_actions.push(action.clone());
             },
             Action::LoadScene { filename } => {
@@ -415,7 +418,28 @@ impl Engine {
             Action::NextLevel => {
                 self.next_level()?;
             },
+            Action::After(time, action) => {
+                let now = self.clock.current_time();
+                let act_time = now + time;
+                let ins_point = self.after_actions.partition_point(|el| el.0 <= act_time);
+                self.after_actions.insert(ins_point, (act_time, action.as_ref().clone()));
+            }
         }
+        Ok(())
+    }
+
+    fn do_after_actions(&mut self) -> anyhow::Result<()> {
+        let now = self.clock.current_time();
+
+        // times are sorted
+        let num_actions = self.after_actions.partition_point(|el| el.0 <= now);
+        let mut actions: Vec<_> = self.after_actions
+            .drain(..num_actions)
+            .map(|(_, action)| action)
+            .collect();
+
+        self.actions_this_frame.append(&mut actions);
+
         Ok(())
     }
 
@@ -423,6 +447,7 @@ impl Engine {
         &mut self, dt: f32
     ) -> anyhow::Result<()> {
         self.poll_actions(dt)?;
+        self.do_after_actions()?;
 
         for action in std::mem::take(&mut self.actions_this_frame) {
             self.do_action(&action)?;
@@ -862,15 +887,47 @@ impl Engine {
             anyhow::bail!("a scene is required to build a component");
         };
 
-        let make_handle = |ser_handle: &ser::EntityHandle| {
+        fn make_handle(ser_handle: &ser::EntityHandle, entity: hecs::Entity) -> EntityHandle {
             match ser_handle {
                 ser::EntityHandle::ThisEntity =>
                     EntityHandle::Raw(entity),
                 ser::EntityHandle::Label(label) =>
                     EntityHandle::Label(label.clone()),
             }
+        }
 
-        };
+        // nested function bad however idc
+        fn make_action(asset_manager: &mut AssetManager, action: &ser::Action, entity: hecs::Entity) -> Action {
+            match action {
+                ser::Action::Inhabit(handle) => {
+                    Action::Inhabit(make_handle(handle, entity))
+                },
+                ser::Action::PlaySound { filename } => {
+                    // start sound load
+                    let _: Option<Arc<StaticSoundData>> =
+                        asset_manager.try_load(filename, true);
+                    Action::PlaySound {
+                        filename: filename.clone(),
+                        sound: None,
+                        handle: None,
+                    }
+                }
+                ser::Action::LoadScene { filename } => {
+                    // start scene load
+                    let _: Option<Arc<crate::assets::ser::Scene>> =
+                        asset_manager.try_load(filename, true);
+                    Action::LoadScene {
+                        filename: filename.clone(),
+                    }
+                }
+                ser::Action::NextLevel =>
+                    Action::NextLevel,
+                ser::Action::After { time, act } => {
+                    Action::After(*time, Box::new(make_action(asset_manager, &act, entity)))
+                }
+            }
+        }
+
         match component {
             Label(str) => {
                 ecs_world.insert_one(entity, components::Label(str.clone()))?;
@@ -925,32 +982,7 @@ impl Engine {
             }
 
             Trigger { on, act } => {
-                let action = match act {
-                    ser::Action::Inhabit(handle) => {
-                        Action::Inhabit(make_handle(handle))
-                    },
-                    ser::Action::PlaySound { filename } => {
-                        // start sound load
-                        let _: Option<Arc<StaticSoundData>> =
-                            self.asset_manager.try_load(filename, true);
-                        Action::PlaySound {
-                            filename: filename.clone(),
-                            sound: None,
-                            handle: None,
-                        }
-                    }
-                    ser::Action::LoadScene { filename } => {
-                        // start scene load
-                        let _: Option<Arc<crate::assets::ser::Scene>> =
-                            self.asset_manager.try_load(filename, true);
-                        Action::LoadScene {
-                            filename: filename.clone(),
-                        }
-                    }
-                    ser::Action::NextLevel =>
-                        Action::NextLevel,
-                };
-
+                let action = make_action(&mut self.asset_manager, act, entity.clone());
                 match on {
                     ser::Trigger::Clicked => {
                         Self::ensure_component::<components::ClickActions>(ecs_world, entity)?.0.push(action);

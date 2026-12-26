@@ -517,6 +517,10 @@ use rapier2d::prelude::*;
         PlaySound { filename: String },
         LoadScene { filename: String },
         NextLevel,
+        After {
+            time: f32,
+            act: Box<Action>,
+        },
     }
 
     impl Gui for Action {
@@ -556,6 +560,15 @@ use rapier2d::prelude::*;
                             });
                         },
                         Action::NextLevel => {},
+                        Action::After { time, act } => {
+                            ui.vertical(|ui| {
+                                ui.add(DragValueExpr::from_drag_value(egui::DragValue::new(time)
+                                    .range(0.0..=1_000_000.0)
+                                    .prefix("After ")
+                                    .suffix("s"), None));
+                                act.ui(ui);
+                            });
+                        }
                     }
                 });
             });

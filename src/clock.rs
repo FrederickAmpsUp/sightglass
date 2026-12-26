@@ -26,4 +26,9 @@ impl Clock {
 
         (total_time, delta_time)
     }
+
+    pub fn current_time(&self) -> f32 {
+        let now = Instant::now();
+        now.duration_since(self.start_time).as_secs_f32()
+    }
 }
