@@ -52,7 +52,7 @@ serde = { version = "1.0.229", features = ["derive"] }
 strum = { version = "0.28.0", features = ["derive"] }
 web-time = "1.1.0"
 wesl = "0.4.2"
-wgpu = "30.0.2"
+wgpu = { version = "30.0.2", features = ["webgpu"] }
 winit = "0.30.13"
 
 # Kira encourages doing this to avoid audio artifacts
