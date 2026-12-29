@@ -514,7 +514,13 @@ use rapier2d::prelude::*;
     #[derive(EnumIter, IntoStaticStr, Serialize, Deserialize, Clone, Debug)]
     pub enum Action {
         Inhabit(EntityHandle),
-        PlaySound { filename: String },
+        PlaySound {
+            filename: String,
+            #[serde(default)]
+            channel: Option<String>,
+            #[serde(default)]
+            priority: u32,
+        },
         LoadScene { filename: String },
         NextLevel,
         After {
@@ -522,6 +528,7 @@ use rapier2d::prelude::*;
             act: Box<Action>,
         },
         Parallel(Vec<Action>),
+        Once(Box<Action>),
     }
 
     impl Gui for Action {
@@ -548,10 +555,21 @@ use rapier2d::prelude::*;
                 ui.indent("Action fields", |ui| {
                     match self {
                         Action::Inhabit(entity_handle) => entity_handle.ui(ui),
-                        Action::PlaySound { filename } => {
-                            ui.horizontal(|ui| {
-                                ui.label("Filename");
-                                filename.ui(ui);
+                        Action::PlaySound { filename, channel, priority } => {
+                            ui.vertical(|ui| {
+                                ui.horizontal(|ui| {
+                                    ui.label("Filename");
+                                    filename.ui(ui);
+                                });
+                                ui.horizontal(|ui| {
+                                    ui.label("Channel");
+                                    channel.ui(ui);
+                                });
+                                ui.horizontal(|ui| {
+                                    ui.label("Priority");
+                                    ui.add(egui::DragValue::new(priority)
+                                        .range(0..=u32::MAX));
+                                });
                             });
                         },
                         Action::LoadScene { filename } => {
@@ -572,6 +590,9 @@ use rapier2d::prelude::*;
                         }
                         Action::Parallel(actions) => {
                             actions.ui(ui);
+                        }
+                        Action::Once(action) => {
+                            action.ui(ui);
                         }
                     }
                 });

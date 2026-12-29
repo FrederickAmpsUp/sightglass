@@ -23,6 +23,7 @@ mod mouse;
 mod player;
 mod renderer;
 mod scene;
+mod sound;
 mod sprite_atlas;
 mod transform;
 mod viewport;

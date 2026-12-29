@@ -34,6 +34,26 @@ impl<T: Gui + Default> Gui for Vec<T> {
     }
 }
 
+impl<T: Gui + Default> Gui for Option<T> {
+    fn ui(&mut self, ui: &mut egui::Ui) -> () {
+        ui.vertical(|ui| {
+            let mut is_some = self.is_some();
+            
+            ui.checkbox(&mut is_some, "Set");
+
+            if is_some {
+                if !self.is_some() {
+                    *self = Some(T::default());
+                }
+
+                self.as_mut().unwrap().ui(ui);
+            } else {
+                *self = None;
+            }
+        });
+    }
+}
+
 impl Gui for String {
     fn ui(&mut self, ui: &mut egui::Ui) {
         ui.add(egui::TextEdit::singleline(self));

@@ -2,14 +2,14 @@
 //
 // SPDX-License-Identifier: GPL-3.0-only
 
-use std::sync::Arc;
+use std::sync::{Arc, Mutex, atomic::AtomicBool};
 
 use glam::Vec4Swizzles;
-use kira::{AudioManager, AudioManagerSettings, sound::{PlaybackState, static_sound::{StaticSoundData, StaticSoundHandle}}};
+use kira::sound::static_sound::{StaticSoundData, StaticSoundHandle};
 use winit::{keyboard::KeyCode, window::Window};
 
 use crate::{
-    assets::{ser::LevelSet, AssetManager}, clock::Clock, keyboard::KeyboardState, mouse::MouseState, player::Player, renderer::Renderer, scene::Scene, transform::Transform, viewport::Viewport,
+    assets::{ser::LevelSet, AssetManager}, clock::Clock, keyboard::KeyboardState, mouse::MouseState, player::Player, renderer::Renderer, scene::Scene, sound::SoundManager, transform::Transform, viewport::Viewport,
 };
 
 use rapier2d::prelude::*;
@@ -25,18 +25,21 @@ pub enum Action {
     Inhabit(EntityHandle),
     PlaySound {
         filename: String,
+        channel: Option<String>,
+        priority: u32,
         sound: Option<StaticSoundData>,
-        handle: Option<Arc<StaticSoundHandle>>,
+        handle: Option<Arc<Mutex<StaticSoundHandle>>>,
     },
     LoadScene { filename: String },
     NextLevel,
     After(f32, Box<Action>),
     Parallel(Vec<Action>),
+    Once(Box<Action>, Arc<AtomicBool>),
 }
 
 pub struct Engine {
     pub renderer: Renderer,
-    pub audio_manager: AudioManager,
+    pub sound_manager: SoundManager,
     pub asset_manager: AssetManager,
 
     pub clock: Clock,
@@ -48,7 +51,6 @@ pub struct Engine {
     pub scene: Option<Scene>,
     pub scene_filename: Option<String>,
 
-    pub sound_actions: Vec<Action>,
     pub after_actions: Vec<(f32, Action)>,
 
     pub actions_this_frame: Vec<Action>,
@@ -97,7 +99,7 @@ impl Engine {
 
         Ok(Self {
             renderer: Renderer::new(window.clone(), egui_state.egui_ctx().clone()).await?,
-            audio_manager: AudioManager::new(AudioManagerSettings::default())?,
+            sound_manager: SoundManager::new()?,
             asset_manager: asset_manager.clone(),
             clock: Clock::new(),
             level_set: None,
@@ -105,7 +107,6 @@ impl Engine {
             current_level: None,
             scene: None,
             scene_filename: None,
-            sound_actions: Vec::new(),
             after_actions: Vec::new(),
             actions_this_frame: Vec::new(),
             player: Player::new(),
@@ -411,7 +412,7 @@ impl Engine {
                 self.inhabit(entity);
             },
             action @ Action::PlaySound { .. } => {
-                self.sound_actions.push(action.clone());
+                self.sound_manager.do_action(action)?;
             },
             Action::LoadScene { filename } => {
                 self.scene_filename = Some(filename.clone());
@@ -429,6 +430,12 @@ impl Engine {
                 // these happen next frame but it's fine
                 self.actions_this_frame.append(&mut actions.clone());
             }
+            Action::Once(action, triggered) => {
+                // this is nasty
+                if !triggered.swap(true, std::sync::atomic::Ordering::Relaxed) {
+                    self.actions_this_frame.push(action.as_ref().clone());
+                }
+            },
         }
         Ok(())
     }
@@ -744,41 +751,6 @@ impl Engine {
         Ok(())
     }
 
-    fn update_sounds(&mut self) -> anyhow::Result<()> {
-        self.sound_actions.retain_mut(|action| {
-            if let Action::PlaySound { filename, sound, handle } = action {
-                if sound.is_none() {
-                    if let Some(loaded_sound) = self.asset_manager.try_load::<StaticSoundData>(filename, true) {
-                        *sound = Some((&*loaded_sound).clone());
-                    }
-                }
-
-                if handle.is_none() &&
-                    let Some(sound) = sound {
-                    match self.audio_manager.play(sound.clone()) {
-                        Ok(sound_handle) => *handle = Some(Arc::new(sound_handle)),
-                        Err(e) => {
-                            log::error!("Failed to play sound {filename}: {e}");
-                            return false;
-                        }
-                    }
-                }
-
-                if let Some(handle) = handle
-                    && handle.state() == PlaybackState::Stopped {
-                    return false;
-                }
-
-                true
-            } else {
-                log::warn!("bad action in sound_actions");
-                false
-            }
-        });
-
-        Ok(())
-    }
-
     fn ui_performance(&mut self, ctx: &mut egui::Ui) {
         egui::Window::new("Performance")
             .frame(
@@ -837,7 +809,7 @@ impl Engine {
 
         self.update_doors(dt)?;
 
-        self.update_sounds()?;
+        self.sound_manager.update(&mut self.asset_manager)?;
 
         self.renderer.egui_output = Some(self.build_ui()?);
 
@@ -907,12 +879,13 @@ impl Engine {
                 ser::Action::Inhabit(handle) => {
                     Action::Inhabit(make_handle(handle, entity))
                 },
-                ser::Action::PlaySound { filename } => {
+                ser::Action::PlaySound { filename, channel, priority } => {
                     // start sound load
                     let _: Option<Arc<StaticSoundData>> =
                         asset_manager.try_load(filename, true);
                     Action::PlaySound {
                         filename: filename.clone(),
+                        channel: channel.clone(), priority: *priority,
                         sound: None,
                         handle: None,
                     }
@@ -934,6 +907,9 @@ impl Engine {
                     Action::Parallel(actions.into_iter()
                         .map(|action| make_action(asset_manager, action, entity))
                         .collect())
+                }
+                ser::Action::Once(action) => {
+                    Action::Once(Box::new(make_action(asset_manager, action, entity)), Arc::new(AtomicBool::new(false)))
                 }
             }
         }
@@ -1067,8 +1043,6 @@ impl Engine {
             InitialTransform(transform) => {
                 ecs_world.insert_one(entity, transform.clone())?;
             }
-
-            _ => todo!(),
         }
 
         Ok(())
@@ -1129,6 +1103,10 @@ impl Engine {
             labeled_entities: std::collections::HashMap::new(),
             physics_world: PhysicsWorld::new(),
         });
+
+        self.actions_this_frame.clear();
+        self.after_actions.clear();
+        self.sound_manager.stop_all()?;
 
         self.player = Player::new();
         self.viewport = Viewport {
