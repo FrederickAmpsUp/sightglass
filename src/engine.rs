@@ -1154,6 +1154,11 @@ impl Engine {
         self.after_actions.clear();
         self.sound_manager.stop_all()?;
 
+        // recreate the sound manager so web audio can start after an interaction
+        if cfg!(target_arch = "wasm32") {
+            self.sound_manager = SoundManager::new()?;
+        }
+
         self.player = Player::new();
         self.viewport = Viewport {
             center: Vec2::new(512.0, 512.0),
