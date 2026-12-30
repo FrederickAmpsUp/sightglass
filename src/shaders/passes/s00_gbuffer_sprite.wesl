@@ -43,7 +43,7 @@ struct SpriteSample {
 }
 
 fn sample_sprite(vo: VertexOutput) -> SpriteSample {
-    let tpos = vec2<f32>((vo.uv * vo.size)) + vec2<f32>(vo.texture_offset);
+    let tpos = vec2<f32>((vo.uv * vo.size)) + vec2<f32>(vo.texture_offset) - 0.5;
     let pxl = vec2<i32>(tpos);
     let fr = fract(tpos);
 

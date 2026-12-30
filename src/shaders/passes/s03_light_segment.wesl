@@ -5,7 +5,8 @@
 import package::{raymarch::march, uniforms::uniforms, gbuffer_sample::{sample_gbuffer, GBufferSample}, rotate::rotate2d};
 import package::materials::{
     MATERIAL_NONE, MATERIAL_REFLECTOR, MATERIAL_ABSORBER,
-    MATERIAL_REFRACTOR, MATERIAL_DIFFUSER, REFRACTOR_IOR, get_ior,
+    MATERIAL_REFRACTOR, MATERIAL_DIFFUSER, MATERIAL_SENSOR,
+    REFRACTOR_IOR, get_ior,
     is_transparent
 };
 
@@ -210,7 +211,7 @@ fn cs_main(
                 default: {}
             }
 
-            if (new_mat_type == MATERIAL_ABSORBER) {
+            if (new_mat_type == MATERIAL_ABSORBER || new_mat_type == MATERIAL_SENSOR) {
                 break;
             }
 

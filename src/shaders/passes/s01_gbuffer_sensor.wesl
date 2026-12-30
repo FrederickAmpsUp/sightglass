@@ -2,7 +2,7 @@
 //
 // SPDX-License-Identifier: GPL-3.0-only
 
-import package::{uniforms::uniforms, materials::MATERIAL_ABSORBER};
+import package::{uniforms::uniforms, materials::MATERIAL_SENSOR};
 
 struct VertexInput {
     @builtin(vertex_index) vertex_index: u32,
@@ -51,7 +51,7 @@ fn vs_main(in: VertexInput) -> VertexOutput {
 fn fs_main(in: VertexOutput) -> FragmentOutput {
     var out: FragmentOutput;
 
-    out.gb_type = MATERIAL_ABSORBER;
+    out.gb_type = MATERIAL_SENSOR;
     out.gb_albd = vec4<f32>(vec3<f32>(in.tint.rgb), f32(in.sensor_id)/255.0);
     out.gb_norm = vec4<f32>(in.norm, 0.0, 1.0);
 

@@ -290,6 +290,9 @@ struct GBufferDoorInstanceInput {
 struct Uniforms {
     pub time: f32,
 
+    pub brightness: f32,
+    _pad0: f32,
+
     pub light_segment_workgroups: u32,
 
     pub viewport_center: glam::Vec2,
@@ -2415,5 +2418,13 @@ impl Renderer {
 
     pub fn clear_light_map(&mut self) {
         self.clear_light_map_accum = true;
+    }
+
+    pub fn set_brightness(&mut self, brightness: f32) {
+        self.uniforms.brightness = brightness;
+        self.uniforms_dirty = true;
+    }
+    pub fn brightness(&self) -> f32 {
+        self.uniforms.brightness
     }
 }

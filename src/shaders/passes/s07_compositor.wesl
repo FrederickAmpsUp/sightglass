@@ -2,7 +2,7 @@
 //
 // SPDX-License-Identifier: GPL-3.0-only
 
-import package::{uniforms::uniforms, gbuffer_sample::sample_gbuffer, cubic::textureSampleBicubic, materials::MATERIAL_ABSORBER};
+import package::{uniforms::uniforms, gbuffer_sample::sample_gbuffer, cubic::textureSampleBicubic, materials::MATERIAL_SENSOR};
 
 @group(2) @binding(0)
 var light_map_sampler: sampler;
@@ -76,7 +76,7 @@ fn fs_main(in: VertexOutput) -> FragmentOutput {
         col *= gbuffer_sample.gb_albd.rgb * 0.75;
     }
 
-    if (gbuffer_sample.gb_albd.w > (1.0/256.0) && gbuffer_sample.gb_type == MATERIAL_ABSORBER) {
+    if (gbuffer_sample.gb_albd.w > (1.0/256.0) && gbuffer_sample.gb_type == MATERIAL_SENSOR) {
         let sensor_id = u32(floor(gbuffer_sample.gb_albd.w*255.0));
         let purity = dot(normalize(gbuffer_sample.gb_albd.rgb), normalize(sensors[sensor_id].rgb));
         col = gbuffer_sample.gb_albd.rgb*sensors[sensor_id].rgb;
@@ -85,6 +85,8 @@ fn fs_main(in: VertexOutput) -> FragmentOutput {
     //col = gbuffer_sample.gb_albd.rgb;
 
     col = max(col, vec3<f32>(0.0)); // remove negatives
+
+    col *= uniforms.brightness;
 
     col = col / (col + 0.5); // Reinhard tone mapping
 

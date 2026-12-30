@@ -49,6 +49,7 @@ pub struct Engine {
     pub current_level: Option<String>,
 
     pub scene: Option<Scene>,
+    pub scene_template: Option<crate::assets::ser::Scene>,
     pub scene_filename: Option<String>,
 
     pub after_actions: Vec<(f32, Action)>,
@@ -82,6 +83,7 @@ impl Engine {
 
     const DOOR_OPEN_SPEED: f32 = 5.0;
     const VIEWPORT_SPEED: f32 = 16.0;
+    const DEATH_DIM_SPEED: f32 = 5.0;
 
     const REQUIRED_COLOR_SENSOR_PURITY: f32 = 0.8;
 
@@ -97,8 +99,11 @@ impl Engine {
             Some(2048)
         );
 
+        let mut renderer = Renderer::new(window.clone(), egui_state.egui_ctx().clone()).await?;
+        renderer.set_brightness(1.0);
+
         Ok(Self {
-            renderer: Renderer::new(window.clone(), egui_state.egui_ctx().clone()).await?,
+            renderer,
             sound_manager: SoundManager::new()?,
             asset_manager: asset_manager.clone(),
             clock: Clock::new(),
@@ -106,6 +111,7 @@ impl Engine {
             level_set_filename: Some("demo.LevelSet.ron".to_string()),
             current_level: None,
             scene: None,
+            scene_template: None,
             scene_filename: None,
             after_actions: Vec::new(),
             actions_this_frame: Vec::new(),
@@ -301,35 +307,32 @@ impl Engine {
         Ok(())
     }
 
-    fn inhabit(&mut self, entity: hecs::Entity) {
+    fn can_inhabit(&self, entity: hecs::Entity) -> bool {
         use crate::entity::components::{SpriteSensor, LineSensor};
-
+        
         let Some(scene) = &self.scene else {
-            return;
+            return false;
         };
 
         let mut query = scene.ecs_world.query_one::<(
-            &RigidBodyHandle,
             Option<&SpriteSensor>,
             Option<&LineSensor>
             )>(entity);
 
-        let Ok((body, sprite_sensor, line_sensor)) =
+        let Ok((sprite_sensor, line_sensor)) =
             query.get() else {
             log::warn!("tried to inhabit entity with no body");
-            return;
+            return false;
         };
 
         let mut total_light = Vec3::ZERO;
 
         if let Some(sensor) = sprite_sensor {
-            log::info!("sprite sensor id {}", sensor.id);
             if let Ok(light) = self.renderer.get_sensor(sensor.id as u64) {
-                log::info!("light {}", light.xyz());
                 total_light += light.xyz();
             }
         }
-        
+
         if let Some(sensor) = line_sensor {
             if let Ok(light) = self.renderer.get_sensor(sensor.id as u64) {
                 total_light += light.xyz();
@@ -338,11 +341,28 @@ impl Engine {
 
         let total_energy = total_light.dot(Vec3::ONE);
 
-        log::info!("{}", total_energy);
+        (sprite_sensor.is_none() && line_sensor.is_none())
+            || total_energy >= Player::INHABIT_LIGHT_THRESHOLD
+    }
 
-        if (sprite_sensor.is_none() && line_sensor.is_none()) || total_energy >= Player::INHABIT_LIGHT_THRESHOLD {
-            self.player.inhabited_object = Some((entity, *body));
+    fn inhabit(&mut self, entity: hecs::Entity) {
+        if !self.can_inhabit(entity) {
+            return;
         }
+
+        let Some(scene) = &self.scene else {
+            return;
+        };
+
+        let mut query = scene.ecs_world.query_one::<&RigidBodyHandle>(entity);
+
+        let Ok(body) =
+            query.get() else {
+            log::warn!("tried to inhabit entity with no body");
+            return;
+        };
+
+        self.player.inhabited_object = Some((entity, *body));
     }
 
     fn poll_actions(&mut self, dt: f32) -> anyhow::Result<()> {
@@ -590,6 +610,25 @@ impl Engine {
         Ok(())
     }
 
+    fn check_inhabitant(&mut self, dt: f32) -> anyhow::Result<()> {
+        if let Some((inhabited, _)) = self.player.inhabited_object {
+            if !self.can_inhabit(inhabited) { // light level too low, start dimming the level
+                let mut brightness = self.renderer.brightness();
+                brightness += (-brightness) * (1.0 - (-Self::DEATH_DIM_SPEED * dt).exp());
+                self.renderer.set_brightness(brightness);
+                if brightness < 0.005 { // the player has died
+                    self.rebuild_scene()?;
+                }
+            } else {
+                let mut brightness = self.renderer.brightness();
+                brightness += (1.0-brightness) * (1.0 - (-Self::DEATH_DIM_SPEED * dt).exp());
+                self.renderer.set_brightness(brightness);
+            }
+        }
+
+        Ok(())
+    }
+
     fn r_eff(shape: SharedShape) -> anyhow::Result<f32> {
         Ok(match shape.as_typed_shape() {
             TypedShape::Ball(Ball { radius }) => radius * (2.0 / 3.0),
@@ -797,6 +836,12 @@ impl Engine {
         if self.mouse.lmb.was_pressed() {
             self.process_click()?;
         }
+
+        if self.keyboard.is_pressed(KeyCode::KeyR) {
+            self.rebuild_scene()?;
+        }
+
+        self.check_inhabitant(dt)?;
 
         self.clear_forces()?;
 
@@ -1098,6 +1143,7 @@ impl Engine {
         &mut self,
         template: &crate::assets::ser::Scene,
     ) -> anyhow::Result<()> {
+        self.scene_template = Some(template.clone());
         self.scene = Some(Scene {
             ecs_world: hecs::World::new(),
             labeled_entities: std::collections::HashMap::new(),
@@ -1113,6 +1159,7 @@ impl Engine {
             center: Vec2::new(512.0, 512.0),
             width: 256.0, // might store default viewport in scene
         };
+        self.renderer.set_brightness(1.0);
 
         self.get_scene_mut().unwrap().physics_world.gravity = Vec2::ZERO;
 
@@ -1127,6 +1174,13 @@ impl Engine {
         self.actions_this_frame.append(&mut all_actions);
         self.renderer.clear_light_map();
 
+        Ok(())
+    }
+
+    pub fn rebuild_scene(&mut self) -> anyhow::Result<()> {
+        if let Some(scene_template) = self.scene_template.clone() {
+            self.load_scene_from_template(&scene_template)?;
+        }
         Ok(())
     }
 
