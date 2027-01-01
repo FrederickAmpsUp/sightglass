@@ -97,6 +97,10 @@ fn fs_main(in: VertexOutput) -> FragmentOutput {
         i = 0u;
     }
 
+    if (gbuffer_sample.gb_type == MATERIAL_ABSORBER) {
+        light_map_sample = vec4<f32>(0.0); // allow glow but not direct light (helps w/ ghosting)
+    }
+
     for (; i < 8u; i++) {
         let weight = 1.0 / f32(i + 1u);
         light_map_sample += 

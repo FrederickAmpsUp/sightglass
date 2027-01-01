@@ -847,7 +847,7 @@ impl Engine {
         Ok(())
     }
 
-    fn ui_performance(&mut self, ctx: &mut egui::Ui) {
+    fn ui_performance(&mut self, ctx: &mut egui::Ui, dt: f32) {
         egui::Window::new("Performance")
             .frame(
                 egui::Frame::window(&ctx.style())
@@ -858,17 +858,17 @@ impl Engine {
             .collapsible(false)
             .show(ctx, |ui| {
                 ui.set_min_width(0.0);
-                ui.label(format!("{:.1} FPS", 1.0 / ctx.input(|i| i.stable_dt)));
+                ui.label(format!("{:.1} FPS", 1.0 / dt));
             });
     }
 
-    fn build_ui(&mut self) -> anyhow::Result<egui::FullOutput> {
+    fn build_ui(&mut self, dt: f32) -> anyhow::Result<egui::FullOutput> {
         egui_winit::update_viewport_info(&mut self.egui_viewport_info, self.egui_state.egui_ctx(), &self.window, false);
         let mut new_input = self.egui_state.take_egui_input(&self.window);
         new_input.viewports.insert(egui::ViewportId::ROOT, self.egui_viewport_info.clone());
 
         let output = self.egui_state.egui_ctx().clone().run_ui(new_input, |ctx| {
-            self.ui_performance(ctx);
+            self.ui_performance(ctx, dt);
             #[cfg(feature = "editor")]
             self.editor_state.build_ui(ctx);
         });
@@ -915,7 +915,7 @@ impl Engine {
 
         self.sound_manager.update(&mut self.asset_manager)?;
 
-        self.renderer.egui_output = Some(self.build_ui()?);
+        self.renderer.egui_output = Some(self.build_ui(dt)?);
 
         #[cfg(feature = "editor")]
         crate::editor::EditorState::update(self, dt)?;

@@ -149,7 +149,7 @@ fn cs_main(
     var col_channel = vec3<f32>(f32(channel == 0), f32(channel == 1), f32(channel == 2));
     var picked_channel = false;
 
-    var mat_type = sample_gbuffer(ray_pos).gb_type;
+    var mat_type = 0u;//sample_gbuffer(ray_pos).gb_type;
     var ior = get_ior(mat_type, channel);
 
     var norm: vec2<f32>;
