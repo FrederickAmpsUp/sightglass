@@ -1,0 +1,10 @@
+EntityTemplate(
+    components: [
+        Trigger(on: EveryFrame, act:
+            If(All([CanInhabit(ThisEntity), Hovered(ThisEntity)]),
+                AddComponent(ThisEntity, Glow((r: 1.0, g: 1.0, b: 1.0))),
+                Some(AddComponent(ThisEntity, Glow((r: 0.0, g: 0.0, b: 0.0)))))),
+        Trigger(on: Clicked, act:
+            Inhabit(ThisEntity)),
+    ]
+)

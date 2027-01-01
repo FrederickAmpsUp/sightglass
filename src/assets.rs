@@ -137,6 +137,7 @@ use rapier2d::prelude::*;
 
         Light(LightKind, Color),
         Tint(Color),
+        Glow(Color),
 
         SpriteSensor,
         LineSensor { width: f32 },
@@ -237,6 +238,9 @@ use rapier2d::prelude::*;
                         Component::Tint(color) => {
                             color.ui(ui);
                         }
+                        Component::Glow(color) => {
+                            color.ui(ui);
+                        }
                         Component::SpriteSensor => {},
                         Component::LineSensor { width } => {
                             ui.add(DragValueExpr::from_drag_value(
@@ -268,6 +272,8 @@ use rapier2d::prelude::*;
             label: String,
             activation: SensorActivation,
         },
+        CanInhabit(EntityHandle),
+        Hovered(EntityHandle),
         AlwaysOn,
         #[default]
         AlwaysOff,
@@ -307,6 +313,12 @@ use rapier2d::prelude::*;
                                 });
                                 activation.ui(ui);
                             });
+                        },
+                        Condition::CanInhabit(entity_handle) => {
+                            entity_handle.ui(ui);
+                        },
+                        Condition::Hovered(entity_handle) => {
+                            entity_handle.ui(ui);
                         },
                         Condition::AlwaysOn => {}
                         Condition::AlwaysOff => {}
@@ -466,6 +478,7 @@ use rapier2d::prelude::*;
         Clicked,
         BecomesTrue(Condition),
         TrueFor { condition: Condition, time: f32 },
+        EveryFrame,
     }
 
     impl Gui for Trigger {
@@ -505,6 +518,7 @@ use rapier2d::prelude::*;
                                 condition.ui(ui);
                             });
                         },
+                        Trigger::EveryFrame => {}
                     }
                 });
             });
@@ -529,6 +543,8 @@ use rapier2d::prelude::*;
         },
         Parallel(Vec<Action>),
         Once(Box<Action>),
+        If(Condition, Box<Action>, Option<Box<Action>>),
+        AddComponent(EntityHandle, Box<Component>),
     }
 
     impl Gui for Action {
@@ -593,6 +609,21 @@ use rapier2d::prelude::*;
                         }
                         Action::Once(action) => {
                             action.ui(ui);
+                        }
+                        Action::If(condition, then, else_) => {
+                            ui.vertical(|ui| {
+                                condition.ui(ui);
+                                ui.label("Then");
+                                then.ui(ui);
+                                ui.label("Else");
+                                else_.ui(ui);
+                            });
+                        }
+                        Action::AddComponent(entity_handle, component) => {
+                            ui.vertical(|ui| {
+                                entity_handle.ui(ui);
+                                component.ui(ui);
+                            });
                         }
                     }
                 });

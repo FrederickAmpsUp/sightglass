@@ -35,6 +35,8 @@ pub enum Action {
     After(f32, Box<Action>),
     Parallel(Vec<Action>),
     Once(Box<Action>, Arc<AtomicBool>),
+    If(crate::entity::components::Condition, Box<Action>, Option<Box<Action>>),
+    AddComponent(EntityHandle, crate::assets::ser::Component),
 }
 
 pub struct Engine {
@@ -55,6 +57,8 @@ pub struct Engine {
     pub after_actions: Vec<(f32, Action)>,
 
     pub actions_this_frame: Vec<Action>,
+
+    pub hovered_entity: Option<hecs::Entity>,
 
     pub player: Player,
 
@@ -115,6 +119,7 @@ impl Engine {
             scene_filename: None,
             after_actions: Vec::new(),
             actions_this_frame: Vec::new(),
+            hovered_entity: None,
             player: Player::new(),
             physics_accumulator: 0.0,
             viewport: Viewport {
@@ -266,6 +271,7 @@ impl Engine {
                     .angular_damping(1.0);
 
                 let (body_handle, collider_handle) = scene.physics_world.insert(body, collider);
+                scene.collider_entities.insert(collider_handle.clone(), entity);
                 scene
                     .ecs_world
                     .insert(entity, (body_handle, collider_handle))?;
@@ -377,6 +383,7 @@ impl Engine {
                 conditions.push(match trigger {
                     crate::entity::components::PolledTrigger::BecomesTrue { condition, previous_state: _ } |
                     crate::entity::components::PolledTrigger::TrueFor { condition, trigger_time: _, triggered: _, elapsed_time: _ } => condition,
+                    crate::entity::components::PolledTrigger::EveryFrame => continue,
                 }.clone());
             }
         }
@@ -414,6 +421,9 @@ impl Engine {
                             *triggered = true;
                         }
                     },
+                    crate::entity::components::PolledTrigger::EveryFrame => {
+                        self.actions_this_frame.push(action.clone());
+                    }
                 }
 
             }
@@ -456,6 +466,18 @@ impl Engine {
                     self.actions_this_frame.push(action.as_ref().clone());
                 }
             },
+            Action::If(condition, then, else_) => {
+                if self.evaluate_condition(condition)? { 
+                    self.actions_this_frame.push(then.as_ref().clone());
+                } else if let Some(else_) = else_ {
+                    self.actions_this_frame.push(else_.as_ref().clone());
+                }
+            }
+            Action::AddComponent(entity_handle, component) => {
+                if let Some(entity) = self.resolve_handle(entity_handle) {
+                    self.add_component_from_template(entity, component)?;
+                }
+            }
         }
         Ok(())
     }
@@ -542,6 +564,21 @@ impl Engine {
 
                 Ok(Self::sensor_reading_matches(reading, activation.clone()))
             }
+            Condition::CanInhabit(entity_handle) => {
+                let Some(entity) = self.resolve_handle(entity_handle) else {
+                    return Ok(false);
+                };
+                Ok(self.can_inhabit(entity))
+            }
+            Condition::Hovered(entity_handle) => {
+                let Some(entity) = self.resolve_handle(entity_handle) else {
+                    return Ok(false);
+                };
+                let Some(hovered) = self.hovered_entity else {
+                    return Ok(false);
+                };
+                return Ok(entity == hovered);
+            }
             Condition::AlwaysOn => Ok(true),
             Condition::AlwaysOff => Ok(false),
             Condition::Not(condition) =>
@@ -580,6 +617,26 @@ impl Engine {
                 .contains_point(collider.position(), world_pos)
             {
                 self.actions_this_frame.append(&mut click_actions.0.clone());
+            }
+        }
+
+        Ok(())
+    }
+
+    fn process_hover(&mut self) -> anyhow::Result<()> {
+        self.hovered_entity = None;
+        let Some(scene) = &self.scene else {
+            return Ok(());
+        };
+
+        let query_pipeline = scene.physics_world.query_pipeline();
+        let world_pos = self.pixel_to_world(self.mouse.position());
+
+        for (collider_handle, _) in query_pipeline.intersect_point(world_pos) {
+            if let Some(entity) = scene.collider_entities.get(&collider_handle) {
+                self.hovered_entity = Some(*entity);
+            } else {
+                log::warn!("orphaned collider");
             }
         }
 
@@ -841,6 +898,8 @@ impl Engine {
             self.rebuild_scene()?;
         }
 
+        self.process_hover()?;
+
         self.check_inhabitant(dt)?;
 
         self.clear_forces()?;
@@ -903,6 +962,7 @@ impl Engine {
         let Some(Scene {
             ecs_world,
             labeled_entities: _,
+            collider_entities: _,
             physics_world: _,
         }) = &mut self.scene
         else {
@@ -915,6 +975,23 @@ impl Engine {
                     EntityHandle::Raw(entity),
                 ser::EntityHandle::Label(label) =>
                     EntityHandle::Label(label.clone()),
+            }
+        }
+
+        fn make_condition(ser_condition: &ser::Condition, entity: hecs::Entity) -> components::Condition {
+            use components::Condition::*;
+            match ser_condition {
+                ser::Condition::Sensor { label, activation } => Sensor {
+                    label: label.clone(),
+                    activation: activation.clone()
+                },
+                ser::Condition::CanInhabit(entity_handle) => CanInhabit(make_handle(entity_handle, entity)),
+                ser::Condition::Hovered(entity_handle) => Hovered(make_handle(entity_handle, entity)),
+                ser::Condition::AlwaysOn => AlwaysOn,
+                ser::Condition::AlwaysOff => AlwaysOff,
+                ser::Condition::Not(condition) => Not(Box::new(make_condition(condition, entity))),
+                ser::Condition::All(conditions) => All(conditions.into_iter().map(|c| make_condition(c, entity)).collect()),
+                ser::Condition::None(conditions) => None(conditions.into_iter().map(|c| make_condition(c, entity)).collect()),
             }
         }
 
@@ -955,6 +1032,14 @@ impl Engine {
                 }
                 ser::Action::Once(action) => {
                     Action::Once(Box::new(make_action(asset_manager, action, entity)), Arc::new(AtomicBool::new(false)))
+                }
+                ser::Action::If(condition, then, else_) => {
+                    Action::If(make_condition(condition, entity),
+                        Box::new(make_action(asset_manager, then, entity)),
+                        else_.as_ref().map_or(None, |e| Some(Box::new(make_action(asset_manager, e.as_ref(), entity)))))
+                }
+                ser::Action::AddComponent(entity_handle, component) => {
+                    Action::AddComponent(make_handle(entity_handle, entity), component.as_ref().clone())
                 }
             }
         }
@@ -1024,19 +1109,23 @@ impl Engine {
                     ser::Trigger::BecomesTrue(condition) => {
                         Self::ensure_component::<components::PolledActions>(ecs_world, entity)?.0
                             .push((components::PolledTrigger::BecomesTrue {
-                                condition: condition.clone(),
+                                condition: make_condition(condition, entity),
                                 previous_state: false },
                                 action));
                     },
                     ser::Trigger::TrueFor { condition, time } => {
                         Self::ensure_component::<components::PolledActions>(ecs_world, entity)?.0
                             .push((components::PolledTrigger::TrueFor {
-                                condition: condition.clone(),
+                                condition: make_condition(condition, entity),
                                 trigger_time: *time,
                                 triggered: false,
                                 elapsed_time: 0.0 },
                                 action));
                     },
+                    ser::Trigger::EveryFrame => {
+                        Self::ensure_component::<components::PolledActions>(ecs_world, entity)?.0
+                            .push((components::PolledTrigger::EveryFrame, action));
+                    }
                 }
             }
 
@@ -1066,6 +1155,10 @@ impl Engine {
                 ecs_world.insert_one(entity,
                     components::Tint { color: Vec3::from(color) })?;
             }
+            Glow(color) => {
+                ecs_world.insert_one(entity,
+                    components::Glow { color: Vec3::from(color) })?;
+            }
 
             SpriteSensor => {
                 self.sensor_count += 1;
@@ -1080,7 +1173,7 @@ impl Engine {
             Door { width, active } => {
                 ecs_world.insert_one(entity, components::Door {
                     width: *width,
-                    active: active.clone(),
+                    active: make_condition(&active, entity),
                     openness: 0.0,
                 })?;
             }
@@ -1147,11 +1240,13 @@ impl Engine {
         self.scene = Some(Scene {
             ecs_world: hecs::World::new(),
             labeled_entities: std::collections::HashMap::new(),
+            collider_entities: std::collections::HashMap::new(),
             physics_world: PhysicsWorld::new(),
         });
 
         self.actions_this_frame.clear();
         self.after_actions.clear();
+        self.hovered_entity = None;
         self.sound_manager.stop_all()?;
 
         // recreate the sound manager so web audio can start after an interaction

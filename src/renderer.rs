@@ -257,6 +257,8 @@ impl BufferReadbackManager {
 struct GBufferSpriteInstanceInput {
     pub tint_rg: glam::Vec2,
     pub tint_ba: glam::Vec2,
+    pub glow_rg: glam::Vec2,
+    pub glow_ba: glam::Vec2,
     pub size: glam::Vec2,
     pub position: glam::Vec2,
     pub rotation: f32,
@@ -269,6 +271,8 @@ struct GBufferSpriteInstanceInput {
 struct GBufferSensorInstanceInput {
     pub tint_rg: glam::Vec2,
     pub tint_ba: glam::Vec2,
+    pub glow_rg: glam::Vec2,
+    pub glow_ba: glam::Vec2,
     pub position: glam::Vec2,
     pub rotation: f32,
     pub width: f32,
@@ -279,6 +283,8 @@ struct GBufferSensorInstanceInput {
 #[repr(C)]
 #[derive(Copy, Clone, Default, Pod, Zeroable)]
 struct GBufferDoorInstanceInput {
+    pub glow_rg: glam::Vec2,
+    pub glow_ba: glam::Vec2,
     pub position: glam::Vec2,
     pub rotation: f32,
     pub width: f32,
@@ -359,6 +365,7 @@ pub struct Renderer {
     gbuffer_type_view: wgpu::TextureView,
     gbuffer_albd_view: wgpu::TextureView,
     gbuffer_norm_view: wgpu::TextureView,
+    gbuffer_glow_view: wgpu::TextureView,
 
     gbuffer_bind_group: wgpu::BindGroup,
 
@@ -425,6 +432,7 @@ impl Renderer {
     const GBUFFER_TYPE_FORMAT: wgpu::TextureFormat = wgpu::TextureFormat::R8Uint;
     const GBUFFER_ALBD_FORMAT: wgpu::TextureFormat = wgpu::TextureFormat::Rgba8Unorm;
     const GBUFFER_NORM_FORMAT: wgpu::TextureFormat = wgpu::TextureFormat::Rgba8Unorm;
+    const GBUFFER_GLOW_FORMAT: wgpu::TextureFormat = wgpu::TextureFormat::Rgba8Unorm;
 
     const MAX_LIGHTS: usize = 32;
 
@@ -564,13 +572,6 @@ impl Renderer {
             }],
         });
 
-        let gbuffer_sprite_instance_buffer = device.create_buffer(&wgpu::BufferDescriptor {
-            label: Some("gbuffer sprite instance buffer"),
-            size: 0,
-            usage: wgpu::BufferUsages::VERTEX | wgpu::BufferUsages::COPY_DST,
-            mapped_at_creation: false,
-        });
-
         let sprite_atlas_type = device.create_texture(&wgpu::TextureDescriptor {
             label: Some("sprite atlas type"),
             size: wgpu::Extent3d {
@@ -688,6 +689,7 @@ impl Renderer {
         let gbuffer_type = Self::create_world_buffer(&device, Self::GBUFFER_TYPE_FORMAT);
         let gbuffer_albd = Self::create_world_buffer(&device, Self::GBUFFER_ALBD_FORMAT);
         let gbuffer_norm = Self::create_world_buffer(&device, Self::GBUFFER_NORM_FORMAT);
+        let gbuffer_glow = Self::create_world_buffer(&device, Self::GBUFFER_GLOW_FORMAT);
 
         let gbuffer_type_view = gbuffer_type.create_view(&wgpu::TextureViewDescriptor {
             base_mip_level: 0,
@@ -700,6 +702,11 @@ impl Renderer {
             ..Default::default()
         });
         let gbuffer_norm_view = gbuffer_norm.create_view(&wgpu::TextureViewDescriptor {
+            base_mip_level: 0,
+            mip_level_count: Some(1),
+            ..Default::default()
+        });
+        let gbuffer_glow_view = gbuffer_glow.create_view(&wgpu::TextureViewDescriptor {
             base_mip_level: 0,
             mip_level_count: Some(1),
             ..Default::default()
@@ -742,6 +749,17 @@ impl Renderer {
                         },
                         count: None,
                     },
+                    wgpu::BindGroupLayoutEntry {
+                        // glow
+                        binding: 3,
+                        visibility: wgpu::ShaderStages::FRAGMENT | wgpu::ShaderStages::COMPUTE,
+                        ty: wgpu::BindingType::Texture {
+                            sample_type: wgpu::TextureSampleType::Float { filterable: false },
+                            view_dimension: wgpu::TextureViewDimension::D2,
+                            multisampled: false,
+                        },
+                        count: None,
+                    },
                 ],
             });
 
@@ -760,6 +778,10 @@ impl Renderer {
                 wgpu::BindGroupEntry {
                     binding: 2,
                     resource: wgpu::BindingResource::TextureView(&gbuffer_norm_view),
+                },
+                wgpu::BindGroupEntry {
+                    binding: 3,
+                    resource: wgpu::BindingResource::TextureView(&gbuffer_glow_view),
                 },
             ],
         });
@@ -796,34 +818,40 @@ impl Renderer {
                             shader_location: 0,
                         },
                         wgpu::VertexAttribute {
+                            // glow
+                            format: wgpu::VertexFormat::Float32x4,
+                            offset: offset_of!(GBufferSpriteInstanceInput, glow_rg) as u64,
+                            shader_location: 1,
+                        },
+                        wgpu::VertexAttribute {
                             // size
                             format: wgpu::VertexFormat::Float32x2,
                             offset: offset_of!(GBufferSpriteInstanceInput, size) as u64,
-                            shader_location: 1,
+                            shader_location: 2,
                         },
                         wgpu::VertexAttribute {
                             // position
                             format: wgpu::VertexFormat::Float32x2,
                             offset: offset_of!(GBufferSpriteInstanceInput, position) as u64,
-                            shader_location: 2,
+                            shader_location: 3,
                         },
                         wgpu::VertexAttribute {
                             // rotation
                             format: wgpu::VertexFormat::Float32,
                             offset: offset_of!(GBufferSpriteInstanceInput, rotation) as u64,
-                            shader_location: 3,
+                            shader_location: 4,
                         },
                         wgpu::VertexAttribute {
                             // texture_offset
                             format: wgpu::VertexFormat::Uint32x2,
                             offset: offset_of!(GBufferSpriteInstanceInput, texture_offset) as u64,
-                            shader_location: 4,
+                            shader_location: 5,
                         },
                         wgpu::VertexAttribute {
                             // sensor_id
                             format: wgpu::VertexFormat::Uint32,
                             offset: offset_of!(GBufferSpriteInstanceInput, sensor_id) as u64,
-                            shader_location: 5,
+                            shader_location: 6,
                         },
                     ],
                 })],
@@ -848,6 +876,12 @@ impl Renderer {
                     Some(wgpu::ColorTargetState {
                         // norm
                         format: Self::GBUFFER_NORM_FORMAT,
+                        blend: None,
+                        write_mask: wgpu::ColorWrites::ALL,
+                    }),
+                    Some(wgpu::ColorTargetState {
+                        // glow
+                        format: Self::GBUFFER_GLOW_FORMAT,
                         blend: None,
                         write_mask: wgpu::ColorWrites::ALL,
                     }),
@@ -904,28 +938,34 @@ impl Renderer {
                             shader_location: 0,
                         },
                         wgpu::VertexAttribute {
+                            // glow
+                            format: wgpu::VertexFormat::Float32x4,
+                            offset: offset_of!(GBufferSensorInstanceInput, glow_rg) as u64,
+                            shader_location: 1,
+                        },
+                        wgpu::VertexAttribute {
                             // position
                             format: wgpu::VertexFormat::Float32x2,
                             offset: offset_of!(GBufferSensorInstanceInput, position) as u64,
-                            shader_location: 1,
+                            shader_location: 2,
                         },
                         wgpu::VertexAttribute {
                             // rotation
                             format: wgpu::VertexFormat::Float32,
                             offset: offset_of!(GBufferSensorInstanceInput, rotation) as u64,
-                            shader_location: 2,
+                            shader_location: 3,
                         },
                         wgpu::VertexAttribute {
                             // width
                             format: wgpu::VertexFormat::Float32,
                             offset: offset_of!(GBufferSensorInstanceInput, width) as u64,
-                            shader_location: 3,
+                            shader_location: 4,
                         },
                         wgpu::VertexAttribute {
                             // sensor_id
                             format: wgpu::VertexFormat::Uint32,
                             offset: offset_of!(GBufferSensorInstanceInput, sensor_id) as u64,
-                            shader_location: 4
+                            shader_location: 5
                         },
                     ],
                 })],
@@ -950,6 +990,12 @@ impl Renderer {
                     Some(wgpu::ColorTargetState {
                         // norm
                         format: Self::GBUFFER_NORM_FORMAT,
+                        blend: None,
+                        write_mask: wgpu::ColorWrites::ALL,
+                    }),
+                    Some(wgpu::ColorTargetState {
+                        // glow
+                        format: Self::GBUFFER_GLOW_FORMAT,
                         blend: None,
                         write_mask: wgpu::ColorWrites::ALL,
                     }),
@@ -1000,28 +1046,34 @@ impl Renderer {
                     step_mode: wgpu::VertexStepMode::Instance,
                     attributes: &[
                         wgpu::VertexAttribute {
+                            // glow
+                            format: wgpu::VertexFormat::Float32x4,
+                            offset: offset_of!(GBufferDoorInstanceInput, glow_rg) as u64,
+                            shader_location: 0,
+                        },
+                        wgpu::VertexAttribute {
                             // position
                             format: wgpu::VertexFormat::Float32x2,
                             offset: offset_of!(GBufferDoorInstanceInput, position) as u64,
-                            shader_location: 0,
+                            shader_location: 1,
                         },
                         wgpu::VertexAttribute {
                             // rotation
                             format: wgpu::VertexFormat::Float32,
                             offset: offset_of!(GBufferDoorInstanceInput, rotation) as u64,
-                            shader_location: 1,
+                            shader_location: 2,
                         },
                         wgpu::VertexAttribute {
                             // width
                             format: wgpu::VertexFormat::Float32,
                             offset: offset_of!(GBufferDoorInstanceInput, width) as u64,
-                            shader_location: 2,
+                            shader_location: 3,
                         },
                         wgpu::VertexAttribute {
                             // openness
                             format: wgpu::VertexFormat::Float32,
                             offset: offset_of!(GBufferDoorInstanceInput, openness) as u64,
-                            shader_location: 3
+                            shader_location:4 
                         },
                     ],
                 })],
@@ -1046,6 +1098,12 @@ impl Renderer {
                     Some(wgpu::ColorTargetState {
                         // norm
                         format: Self::GBUFFER_NORM_FORMAT,
+                        blend: None,
+                        write_mask: wgpu::ColorWrites::ALL,
+                    }),
+                    Some(wgpu::ColorTargetState {
+                        // glow
+                        format: Self::GBUFFER_GLOW_FORMAT,
                         blend: None,
                         write_mask: wgpu::ColorWrites::ALL,
                     }),
@@ -1698,6 +1756,7 @@ impl Renderer {
             gbuffer_type_view,
             gbuffer_albd_view,
             gbuffer_norm_view,
+            gbuffer_glow_view,
 
             gbuffer_bind_group,
 
@@ -1860,6 +1919,20 @@ impl Renderer {
                     }),
                     Some(wgpu::RenderPassColorAttachment {
                         view: &self.gbuffer_norm_view,
+                        depth_slice: None,
+                        resolve_target: None,
+                        ops: wgpu::Operations {
+                            load: wgpu::LoadOp::Clear(wgpu::Color {
+                                r: 0.0,
+                                g: 0.0,
+                                b: 0.0,
+                                a: 0.0,
+                            }),
+                            store: wgpu::StoreOp::Store,
+                        },
+                    }),
+                    Some(wgpu::RenderPassColorAttachment {
+                        view: &self.gbuffer_glow_view,
                         depth_slice: None,
                         resolve_target: None,
                         ops: wgpu::Operations {
@@ -2189,14 +2262,15 @@ impl Renderer {
     }
 
     fn update_sprites(&mut self, ecs_world: &hecs::World) -> anyhow::Result<()> {
-        use crate::entity::components::{SpriteSensor, Tint};
+        use crate::entity::components::{SpriteSensor, Tint, Glow};
         use glam::Vec3Swizzles;
         let instances: Vec<_> = ecs_world
-            .query::<(Option<&Transform>, Option<&SpriteSensor>, Option<&Tint>, &SpriteId)>()
+            .query::<(Option<&Transform>, Option<&SpriteSensor>, Option<&Tint>, Option<&Glow>, &SpriteId)>()
             .iter()
-            .map(|(transform, sensor, tint, sprite_id)| {
+            .map(|(transform, sensor, tint, glow, sprite_id)| {
                 let transform = transform.unwrap_or(&Transform::IDENTITY);
                 let tint = tint.unwrap_or(&Tint { color: glam::Vec3::ONE }).color;
+                let glow = glow.unwrap_or(&Glow { color: glam::Vec3::ZERO }).color;
 
                 if let Some(sensor) = sensor {
                     if let Err(e) = self.ensure_sensor(sensor.id as u64) {
@@ -2207,6 +2281,8 @@ impl Renderer {
                 GBufferSpriteInstanceInput {
                     tint_rg: tint.xy(),
                     tint_ba: glam::Vec2::new(tint.z, 1.0),
+                    glow_rg: glow.xy(),
+                    glow_ba: glam::Vec2::new(glow.z, 0.0),
                     position: transform.position,
                     rotation: transform.rotation,
                     size: glam::UVec2::from(self.sprite_atlas.get_size(sprite_id).unwrap_or((0, 0)))
@@ -2227,14 +2303,15 @@ impl Renderer {
     }
 
     fn update_sensors(&mut self, ecs_world: &hecs::World) -> anyhow::Result<()> {
-        use crate::entity::components::{LineSensor, Tint};
+        use crate::entity::components::{LineSensor, Tint, Glow};
         use glam::Vec3Swizzles;
         let instances : Vec<_> = ecs_world
-            .query::<(Option<&Transform>, Option<&Tint>, &LineSensor)>()
+            .query::<(Option<&Transform>, Option<&Tint>, Option<&Glow>, &LineSensor)>()
             .iter()
-            .map(|(transform, tint, sensor)| {
+            .map(|(transform, tint, glow, sensor)| {
                 let transform = transform.unwrap_or(&Transform::IDENTITY);
                 let tint = tint.unwrap_or(&Tint { color: glam::Vec3::ONE }).color;
+                let glow = glow.unwrap_or(&Glow { color: glam::Vec3::ZERO }).color;
 
                 if let Err(e) = self.ensure_sensor(sensor.id as u64) {
                     log::error!("error resizing sensor resources: {e}");
@@ -2243,6 +2320,8 @@ impl Renderer {
                 GBufferSensorInstanceInput {
                     tint_rg: tint.xy(),
                     tint_ba: glam::Vec2::new(tint.z, 1.0),
+                    glow_rg: glow.xy(),
+                    glow_ba: glam::Vec2::new(glow.z, 0.0),
                     position: transform.position,
                     rotation: transform.rotation,
                     width: sensor.width,
@@ -2253,6 +2332,32 @@ impl Renderer {
         self.gbuffer_sensor_instance_buffer.resize(&self.device, instances.len() as u64);
         self.gbuffer_sensor_instance_buffer.write_elements(&self.device, &self.queue, 0, &instances)?;
 
+
+        Ok(())
+    }
+
+    fn update_doors(&mut self, ecs_world: &hecs::World) -> anyhow::Result<()> {
+        use crate::entity::components::{Door, Glow};
+        use glam::Vec3Swizzles;
+        let instances: Vec<_> = ecs_world
+            .query::<(Option<&Glow>, Option<&Transform>, &Door)>()
+            .iter()
+            .map(|(glow, transform, door)| {
+                let transform = transform.unwrap_or(&Transform::IDENTITY);
+                let glow = glow.unwrap_or(&Glow { color: glam::Vec3::ZERO }).color;
+
+                GBufferDoorInstanceInput {
+                    glow_rg: glow.xy(),
+                    glow_ba: glam::Vec2::new(glow.z, 0.0),
+                    position: transform.position,
+                    rotation: transform.rotation,
+                    width: door.width,
+                    openness: door.openness,
+                }
+            }).collect();
+
+        self.gbuffer_door_instance_buffer.resize(&self.device, instances.len() as u64);
+        self.gbuffer_door_instance_buffer.write_elements(&self.device, &self.queue, 0, &instances)?;
 
         Ok(())
     }
@@ -2351,28 +2456,6 @@ impl Renderer {
             std::num::NonZero::new(size_of::<LightsBuffer>() as u64)
                 .ok_or(anyhow::anyhow!("light buffer must not be zero size"))?,
         ).ok_or(anyhow::anyhow!("failed to write buffer"))?.copy_from_slice(bytemuck::bytes_of(&light_buf));
-        Ok(())
-    }
-
-    fn update_doors(&mut self, ecs_world: &hecs::World) -> anyhow::Result<()> {
-        use crate::entity::components::Door;
-        let instances: Vec<_> = ecs_world
-            .query::<(Option<&Transform>, &Door)>()
-            .iter()
-            .map(|(transform, door)| {
-                let transform = transform.unwrap_or(&Transform::IDENTITY);
-
-                GBufferDoorInstanceInput {
-                    position: transform.position,
-                    rotation: transform.rotation,
-                    width: door.width,
-                    openness: door.openness,
-                }
-            }).collect();
-
-        self.gbuffer_door_instance_buffer.resize(&self.device, instances.len() as u64);
-        self.gbuffer_door_instance_buffer.write_elements(&self.device, &self.queue, 0, &instances)?;
-
         Ok(())
     }
 

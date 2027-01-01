@@ -54,6 +54,12 @@ impl<T: Gui + Default> Gui for Option<T> {
     }
 }
 
+impl<T: Gui> Gui for Box<T> {
+    fn ui(&mut self, ui: &mut egui::Ui) -> () {
+        self.as_mut().ui(ui)
+    }
+}
+
 impl Gui for String {
     fn ui(&mut self, ui: &mut egui::Ui) {
         ui.add(egui::TextEdit::singleline(self));

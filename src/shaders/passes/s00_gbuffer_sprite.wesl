@@ -8,11 +8,12 @@ struct VertexInput {
     @builtin(vertex_index) vertex_index: u32,
 
     @location(0) tint: vec4<f32>,
-    @location(1) size: vec2<f32>,
-    @location(2) position: vec2<f32>,
-    @location(3) rotation: f32,
-    @location(4) texture_offset: vec2<u32>,
-    @location(5) sensor_id: u32,
+    @location(1) glow: vec4<f32>,
+    @location(2) size: vec2<f32>,
+    @location(3) position: vec2<f32>,
+    @location(4) rotation: f32,
+    @location(5) texture_offset: vec2<u32>,
+    @location(6) sensor_id: u32,
 }
 
 struct VertexOutput {
@@ -24,12 +25,14 @@ struct VertexOutput {
     @location(3) @interpolate(flat) rotation: f32,
     @location(4) @interpolate(flat) sensor_id: u32,
     @location(5) @interpolate(flat) tint: vec3<f32>,
+    @location(6) @interpolate(flat) glow: vec4<f32>,
 }
 
 struct FragmentOutput {
     @location(0) gb_type: u32,
     @location(1) gb_albd: vec4<f32>,
     @location(2) gb_norm: vec4<f32>,
+    @location(3) gb_glow: vec4<f32>,
 }
 
 @group(1) @binding(0) var sprite_type: texture_2d<u32>;
@@ -120,6 +123,7 @@ fn vs_main(in: VertexInput) -> VertexOutput {
     out.rotation = in.rotation;
     out.sensor_id = in.sensor_id;
     out.tint = in.tint.rgb;
+    out.glow = in.glow;
 
     return out;
 }
@@ -138,6 +142,7 @@ fn fs_main(in: VertexOutput) -> FragmentOutput {
     out.gb_albd = vec4<f32>(sprite.s_albd.rgb * in.tint.rgb, f32(in.sensor_id)/255.0);
     // rotate the normals
     out.gb_norm = vec4<f32>(normalize(rotate2d(-in.rotation) * (sprite.s_norm.xy * 2.0 - 1.0)) * 0.5 + 0.5, sprite.s_norm.z, 0.0);
+    out.gb_glow = in.glow;
 
     return out;
 }

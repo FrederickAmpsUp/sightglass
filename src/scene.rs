@@ -10,6 +10,7 @@ use crate::entity::components;
 pub struct Scene {
     pub ecs_world: hecs::World,
     pub labeled_entities: HashMap<String, hecs::Entity>,
+    pub collider_entities: HashMap<ColliderHandle, hecs::Entity>,
     pub physics_world: PhysicsWorld,
 }
 

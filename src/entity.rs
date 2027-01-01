@@ -24,6 +24,7 @@ pub mod components {
             triggered: bool,
             elapsed_time: f32,
         },
+        EveryFrame,
     }
 
     #[derive(Default)]
@@ -59,5 +60,24 @@ pub mod components {
         pub color: glam::Vec3
     }
 
-    pub use crate::assets::ser::{Condition, SensorActivation};
+    pub struct Glow {
+        pub color: glam::Vec3
+    }
+
+    #[derive(Clone)]
+    pub enum Condition {
+        Sensor {
+            label: String,
+            activation: SensorActivation,
+        },
+        CanInhabit(crate::engine::EntityHandle),
+        Hovered(crate::engine::EntityHandle),
+        AlwaysOn,
+        AlwaysOff,
+        Not(Box<Condition>),
+        All(Vec<Condition>),
+        None(Vec<Condition>),
+    }
+
+    pub use crate::assets::ser::SensorActivation;
 } // mod components

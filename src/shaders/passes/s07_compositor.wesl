@@ -2,7 +2,10 @@
 //
 // SPDX-License-Identifier: GPL-3.0-only
 
-import package::{uniforms::uniforms, gbuffer_sample::sample_gbuffer, cubic::textureSampleBicubic, materials::MATERIAL_SENSOR};
+import package::{uniforms::uniforms, gbuffer_sample::sample_gbuffer, cubic::textureSampleBicubic, materials::{MATERIAL_NONE, MATERIAL_REFLECTOR, MATERIAL_ABSORBER, MATERIAL_REFRACTOR, MATERIAL_DIFFUER, MATERIAL_SENSOR}};
+
+@group(1) @binding(3)
+var gb_glow: texture_2d<f32>;
 
 @group(2) @binding(0)
 var light_map_sampler: sampler;
@@ -19,6 +22,40 @@ struct VertexOutput {
 
 struct FragmentOutput {
     @location(0) frame_buf: vec4<f32>,
+}
+
+const GLOW_SIZE = 3;
+const GLOW_STRENGTH = 5.0;
+
+fn dot2(v: vec2<f32>) -> f32 {
+    return dot(v,v);
+}
+
+fn sample_glow(wpos: vec2<f32>) -> vec4<f32> {
+    let tpos = vec2<f32>(wpos.x, 1024.0 - wpos.y);
+    let pxl = vec2<i32>(tpos);
+
+    const bound = (GLOW_SIZE - 1) / 2;
+
+    var color = vec4<f32>(0.0);
+    var weight = 0.0;
+
+    for (var i = -bound; i <= bound; i++) {
+        for (var j = -bound; j <= bound; j++) {
+            let dst2 = dot2(vec2<f32>(f32(i), f32(j)));
+            let gauss = exp(-dst2 / GLOW_SIZE);
+            let samp = textureLoad(gb_glow, pxl + vec2<i32>(i, j), 0);
+
+            color += samp * gauss;
+            weight += gauss;
+        }
+    }
+
+    if (weight > 0.0) {
+        return GLOW_STRENGTH * color / weight;
+    } else {
+        return vec4<f32>(0.0);
+    }
 }
 
 @vertex
@@ -72,6 +109,11 @@ fn fs_main(in: VertexOutput) -> FragmentOutput {
     var col = vec3<f32>(0.0);
     col = light_map_sample.rgb;
 
+    let glow = sample_glow(in.world_position);
+    if (gbuffer_sample.gb_type == 0u) {
+        col += glow.rgb;
+    }
+
     if (gbuffer_sample.gb_type > 0u) {
         col *= gbuffer_sample.gb_albd.rgb * 0.75;
     }
@@ -79,7 +121,7 @@ fn fs_main(in: VertexOutput) -> FragmentOutput {
     if (gbuffer_sample.gb_albd.w > (1.0/256.0) && gbuffer_sample.gb_type == MATERIAL_SENSOR) {
         let sensor_id = u32(floor(gbuffer_sample.gb_albd.w*255.0));
         let purity = dot(normalize(gbuffer_sample.gb_albd.rgb), normalize(sensors[sensor_id].rgb));
-        col = gbuffer_sample.gb_albd.rgb*sensors[sensor_id].rgb;
+        col = gbuffer_sample.gb_albd.rgb*(sensors[sensor_id].rgb+0.25);
     }
 
     //col = gbuffer_sample.gb_albd.rgb;

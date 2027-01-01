@@ -7,10 +7,11 @@ import package::{uniforms::uniforms, materials::MATERIAL_ABSORBER};
 struct VertexInput {
     @builtin(vertex_index) vertex_index: u32,
 
-    @location(0) position: vec2<f32>,
-    @location(1) rotation: f32,
-    @location(2) width: f32,
-    @location(3) openness: f32,
+    @location(0) glow: vec4<f32>,
+    @location(1) position: vec2<f32>,
+    @location(2) rotation: f32,
+    @location(3) width: f32,
+    @location(4) openness: f32,
 }
 
 struct VertexOutput {
@@ -19,12 +20,14 @@ struct VertexOutput {
     @location(1) @interpolate(flat) openness: f32,
     @location(2) u: f32,
     @location(3) @interpolate(flat) norm: vec2<f32>,
+    @location(4) @interpolate(flat) glow: vec4<f32>,
 }
 
 struct FragmentOutput {
     @location(0) gb_type: u32,
     @location(1) gb_albd: vec4<f32>,
     @location(2) gb_norm: vec4<f32>,
+    @location(3) gb_glow: vec4<f32>,
 }
 
 @vertex
@@ -42,6 +45,7 @@ fn vs_main(in: VertexInput) -> VertexOutput {
     out.openness = in.openness;
     out.u = f32(in.vertex_index % 2);
     out.norm = vec2<f32>(right.y, -right.x);
+    out.glow = in.glow;
 
     return out;
 }
@@ -58,6 +62,7 @@ fn fs_main(in: VertexOutput) -> FragmentOutput {
     out.gb_type = MATERIAL_ABSORBER;
     out.gb_albd = vec4<f32>(0.0);
     out.gb_norm = vec4<f32>(in.norm, 0.0, 0.0);
+    out.gb_glow = in.glow;
 
     return out;
 }
